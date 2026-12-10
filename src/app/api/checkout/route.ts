@@ -6,6 +6,7 @@ import {
   createMercadoPagoCheckoutPreference,
   createMercadoPagoPixPayment,
   isMercadoPagoConfigured,
+  MercadoPagoApiError,
 } from "@/lib/mercadopago";
 import { generateOrderId, saveOrder } from "@/lib/order-store";
 import { generateDemoBoletoLine, generateDemoPixPayment } from "@/lib/pix-demo";
@@ -113,6 +114,8 @@ export async function POST(request: Request) {
       fulfillmentStatus: "aguardando",
       mode: mpConfigured ? "mercadopago" : "demo",
       paymentMethod: input.paymentMethod,
+      totalCents: calc.pricing.totalCents,
+      mpStatus: mpConfigured ? "pending" : undefined,
       customer: {
         name: input.customer.name,
         email: input.customer.email,
@@ -142,6 +145,11 @@ export async function POST(request: Request) {
       if (input.paymentMethod === "pix") {
         const mpPix = await createMercadoPagoPixPayment(baseOrder);
         baseOrder.status = mpPix.status;
+        baseOrder.mpPaymentId = mpPix.mpPaymentId;
+        baseOrder.mpStatus = mpPix.rawStatus;
+        if (mpPix.status === "approved") {
+          baseOrder.paidAt = now;
+        }
         paymentData = {
           mpPaymentId: mpPix.mpPaymentId,
           qrCode: mpPix.qrCode,
@@ -194,6 +202,13 @@ export async function POST(request: Request) {
       paymentData,
     });
   } catch (err) {
+    if (err instanceof MercadoPagoApiError) {
+      const httpStatus = err.status >= 400 && err.status < 500 ? 400 : 502;
+      return NextResponse.json(
+        { error: err.safeClientMessage },
+        { status: httpStatus }
+      );
+    }
     const message =
       err instanceof Error ? err.message : "Erro interno ao processar checkout.";
     return NextResponse.json({ error: message }, { status: 400 });

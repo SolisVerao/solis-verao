@@ -136,30 +136,44 @@ export function CheckoutModal({ isDemoMode }: CheckoutModalProps) {
     }
     const interval = setInterval(async () => {
       try {
-        const mpId = activeOrder.paymentData?.mpPaymentId;
-        const query = mpId
-          ? `?mpPaymentId=${encodeURIComponent(mpId)}`
-          : "";
-        const res = await fetch(`/api/orders/${activeOrder.id}${query}`);
+        const res = await fetch(`/api/orders/${encodeURIComponent(activeOrder.id)}`, {
+          cache: "no-store",
+        });
         if (!res.ok) return;
         const data = await res.json();
-        const isApproved =
-          data?.order?.status === "approved" || data?.status === "approved";
-        if (isApproved) {
+        const nextStatus = data?.status || data?.order?.status;
+
+        if (nextStatus === "approved") {
           setActiveOrder((prev) =>
-            data?.order
-              ? data.order
+            prev
+              ? {
+                  ...prev,
+                  status: "approved",
+                  mpStatus: data?.order?.mpStatus ?? prev.mpStatus,
+                  paidAt: data?.order?.paidAt ?? prev.paidAt,
+                }
               : prev
-                ? { ...prev, status: "approved" }
-                : prev
           );
           setStep("success");
           clearCart();
+        } else if (
+          nextStatus === "rejected" ||
+          nextStatus === "cancelled" ||
+          nextStatus === "refunded"
+        ) {
+          setActiveOrder((prev) =>
+            prev ? { ...prev, status: nextStatus } : prev
+          );
+          setErrorMsg(
+            nextStatus === "refunded"
+              ? "Este pagamento foi reembolsado."
+              : "O pagamento Pix não foi concluído ou expirou. Gere um novo código se desejar."
+          );
         }
       } catch {
         // Ignora erro transitório de polling
       }
-    }, 3000);
+    }, 5000);
     return () => clearInterval(interval);
   }, [isCheckoutOpen, step, activeOrder, clearCart]);
 
@@ -928,6 +942,18 @@ export function CheckoutModal({ isDemoMode }: CheckoutModalProps) {
                               </button>
                             </div>
                           </div>
+                        )}
+
+                        {activeOrder.paymentData.ticketUrl && (
+                          <a
+                            href={activeOrder.paymentData.ticketUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0E9AA7] hover:underline"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>Abrir QR Code no site do Mercado Pago</span>
+                          </a>
                         )}
 
                         <div className="flex items-center justify-center gap-2 text-xs text-[#64748B]">
