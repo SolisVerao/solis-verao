@@ -907,7 +907,8 @@ export default function AdminDashboardPage() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h2 className="font-display font-bold text-lg text-[#0B2545]">
-                    Desempenho Detalhado de Todos os 16 Produtos
+                    Desempenho Detalhado de Todos os{" "}
+                    {dashboard.productBreakdown.length} Produtos
                   </h2>
                   <p className="text-xs text-[#64748B]">
                     Acompanhe exatamente quais produtos recebem cliques e quais

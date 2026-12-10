@@ -15,9 +15,10 @@ export const CATEGORIES: CategoryMeta[] = [
   },
   {
     id: "coolers",
-    label: "Coolers Térmicos",
-    shortLabel: "Coolers (3)",
-    description: "3 modelos térmicos com alta retenção de gelo para praia e churrasco.",
+    label: "Coolers & Gelo",
+    shortLabel: "Coolers & Gelo (5)",
+    description:
+      "5 modelos térmicos, mesa 5 em 1 e máquina de gelo portátil para praia e churrasco.",
   },
   {
     id: "ventiladores",
@@ -183,6 +184,98 @@ export const PRODUCTS: Product[] = [
       },
     ],
     stockLeft: 5,
+    isBestseller: true,
+  },
+  {
+    id: "maquina-gelo-polar",
+    slug: "maquina-de-gelo-portatil-polar-12kg",
+    name: "Máquina de Gelo Portátil Polar 12kg/dia",
+    shortName: "Máquina de Gelo Polar 12kg",
+    category: "coolers",
+    tagline:
+      "Produz até 12kg de gelo por dia • 2 tamanhos de gelo (P e G) em minutos",
+    description:
+      "Nunca mais fique sem gelo no churrasco, praia ou festas de fim de ano. A Máquina de Gelo Portátil Polar produz cubos fresquinhos em poucos minutos sem precisar de instalação hidráulica — basta adicionar água, escolher o tamanho (P ou G) no painel em português e servir com a pá inclusa.",
+    image: "/images/maquina-gelo-polar.jpg",
+    gallery: [
+      "/images/maquina-gelo-polar.jpg",
+      "/images/maquina-gelo-polar-2.jpg",
+      "/images/maquina-gelo-polar-3.jpg",
+      "/images/maquina-gelo-polar-4.jpg",
+      "/images/maquina-gelo-polar-5.jpg",
+    ],
+    price: 349.95,
+    compareAtPrice: 699.9,
+    rating: 4.9,
+    reviewCount: 187,
+    badge: "50% OFF • Novidade",
+    badgeTone: "orange",
+    freeShipping: true,
+    highlights: [
+      "Produz até 12 kg de gelo por dia sem instalação hidráulica",
+      "Painel em português com seleção de tamanho P e G + alertas de água e cesto cheio",
+      "Tampa com visor transparente, cesto removível e pá coletora inclusa",
+    ],
+    specs: [
+      { label: "Produção", value: "Até 12 kg de gelo por dia" },
+      { label: "Tamanhos de gelo", value: "2 opções (Pequeno P e Grande G)" },
+      { label: "Painel", value: "LED em português (água, cheio, ligado)" },
+      { label: "Garantia", value: "1 ano" },
+    ],
+    variants: [
+      { id: "prata-127v", label: "Prata Polar 127V", priceDelta: 0, inStock: true },
+      { id: "prata-220v", label: "Prata Polar 220V", priceDelta: 0, inStock: true },
+      { id: "preta-127v", label: "Preta Piano 127V", priceDelta: 0, inStock: true },
+      { id: "preta-220v", label: "Preta Piano 220V", priceDelta: 0, inStock: true },
+    ],
+    stockLeft: 6,
+    isBestseller: true,
+  },
+  {
+    id: "cooler-mesa-5em1",
+    slug: "caixa-termica-super-5-em-1-32l-mesa-banquetas",
+    name: "Super Caixa Térmica 5 em 1 (32L + Mesa Dobrável + 2 Banquetas)",
+    shortName: "Super Térmica 5 em 1 32L",
+    category: "coolers",
+    tagline:
+      "Mesa + Caixa Térmica 32L + 2 Banquetas + Porta-Copos + Porta-Garrafas",
+    description:
+      "A estação completa para praia, camping, pesca, piquenique e churrasco. Compacta para transportar fechada como maleta, abre em segundos revelando uma caixa térmica de 32 litros com abas laterais que viram mesa com porta-copos, suporte frontal para garrafa e 2 banquetas dobráveis integradas.",
+    image: "/images/cooler-mesa-5em1.jpg",
+    gallery: [
+      "/images/cooler-mesa-5em1.jpg",
+      "/images/cooler-mesa-5em1-2.jpg",
+    ],
+    price: 249.95,
+    compareAtPrice: 499.9,
+    rating: 4.9,
+    reviewCount: 164,
+    badge: "5 em 1 • 50% OFF",
+    badgeTone: "orange",
+    freeShipping: true,
+    highlights: [
+      "5 funções em 1: caixa térmica 32L, mesa dupla, 2 banquetas, porta-copos e porta-garrafas",
+      "Dobra totalmente em formato compacto fácil de transportar e guardar no porta-malas",
+      "Ideal para praia, camping, pesca, piquenique e eventos ao ar livre",
+    ],
+    specs: [
+      { label: "Capacidade", value: "32 Litros" },
+      {
+        label: "Funções",
+        value: "Mesa + Térmica + 2 Banquetas + Porta-Copos/Garrafas",
+      },
+      { label: "Transporte", value: "Dobrável compacto com alça integrada" },
+      { label: "Garantia", value: "1 ano" },
+    ],
+    variants: [
+      {
+        id: "preto-completo",
+        label: "Preto Fosco Completo (32L + 2 Banquetas)",
+        priceDelta: 0,
+        inStock: true,
+      },
+    ],
+    stockLeft: 8,
     isBestseller: true,
   },
   {
