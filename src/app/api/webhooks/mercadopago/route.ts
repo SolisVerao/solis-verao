@@ -1,12 +1,15 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { recordPurchaseApproved } from "@/lib/analytics-store";
-import { getCloudflareGeo } from "@/lib/cloudflare-d1";
+import { getRequestGeo } from "@/lib/geo";
 import {
   getMercadoPagoPayment,
   isMercadoPagoConfigured,
 } from "@/lib/mercadopago";
 import { updateOrder } from "@/lib/order-store";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 function verifyWebhookSignature(
   request: Request,
@@ -81,7 +84,7 @@ export async function POST(request: Request) {
           },
         }));
         if (updated && mpPayment.status === "approved") {
-          await recordPurchaseApproved(updated, getCloudflareGeo(request));
+          await recordPurchaseApproved(updated, getRequestGeo(request));
         }
       }
     }

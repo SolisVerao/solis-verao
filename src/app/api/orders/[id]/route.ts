@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { recordPurchaseApproved } from "@/lib/analytics-store";
-import { getCloudflareGeo } from "@/lib/cloudflare-d1";
+import { getRequestGeo } from "@/lib/geo";
 import {
   getMercadoPagoPayment,
   isMercadoPagoConfigured,
 } from "@/lib/mercadopago";
 import { getOrderById, updateOrder } from "@/lib/order-store";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function GET(
   request: Request,
@@ -38,7 +41,7 @@ export async function GET(
         if (updated) {
           order = updated;
           if (updated.status === "approved") {
-            await recordPurchaseApproved(updated, getCloudflareGeo(request));
+            await recordPurchaseApproved(updated, getRequestGeo(request));
           }
         }
       }

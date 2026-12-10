@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordAnalyticsEvent } from "@/lib/analytics-store";
-import { getCloudflareGeo } from "@/lib/cloudflare-d1";
+import { getRequestGeo } from "@/lib/geo";
 import type { AnalyticsEventType } from "@/types/analytics";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 const TrackSchema = z.object({
   eventType: z.enum([
@@ -92,7 +95,7 @@ export async function POST(request: Request) {
     const d = parsed.data;
     const ua = request.headers.get("user-agent") || "";
     const parsedUa = parseUserAgent(ua);
-    const geo = getCloudflareGeo(request);
+    const geo = getRequestGeo(request);
 
     const sessionId =
       d.sessionId || `srv_${Date.now().toString(36)}`;

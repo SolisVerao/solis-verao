@@ -14,6 +14,9 @@ import {
 } from "@/lib/order-store";
 import type { AnalyticsRange } from "@/types/analytics";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 function normalizeRange(raw: string | null): AnalyticsRange {
   if (raw === "24h" || raw === "7d" || raw === "30d" || raw === "all") {
     return raw;

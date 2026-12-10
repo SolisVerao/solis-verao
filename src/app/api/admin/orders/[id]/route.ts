@@ -3,6 +3,9 @@ import { z } from "zod";
 import { verifyAdminPassword } from "@/lib/admin-auth";
 import { getOrderById, updateOrder } from "@/lib/order-store";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 const PatchOrderSchema = z.object({
   fulfillmentStatus: z.enum(["aguardando", "enviado", "entregue"]).optional(),
   trackingCode: z.string().trim().max(64).optional(),

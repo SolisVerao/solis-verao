@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { isMercadoPagoConfigured } from "@/lib/mercadopago";
 import { getOrderById, updateOrder } from "@/lib/order-store";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 export async function POST(
   _request: Request,
   context: { params: Promise<{ id: string }> }

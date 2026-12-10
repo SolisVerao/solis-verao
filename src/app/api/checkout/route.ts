@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordPurchaseApproved } from "@/lib/analytics-store";
-import { getCloudflareGeo } from "@/lib/cloudflare-d1";
+import { getRequestGeo } from "@/lib/geo";
 import {
   createMercadoPagoCheckoutPreference,
   createMercadoPagoPixPayment,
@@ -11,6 +11,9 @@ import { generateOrderId, saveOrder } from "@/lib/order-store";
 import { generateDemoBoletoLine, generateDemoPixPayment } from "@/lib/pix-demo";
 import { calculateOrderTotals } from "@/lib/pricing";
 import type { Order, OrderPaymentData } from "@/types/store";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 const CheckoutSchema = z.object({
   items: z
@@ -182,7 +185,7 @@ export async function POST(request: Request) {
     await saveOrder(baseOrder);
 
     if (baseOrder.mode === "mercadopago" && baseOrder.status === "approved") {
-      await recordPurchaseApproved(baseOrder, getCloudflareGeo(request));
+      await recordPurchaseApproved(baseOrder, getRequestGeo(request));
     }
 
     return NextResponse.json({
