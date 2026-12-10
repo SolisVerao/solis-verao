@@ -7,11 +7,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "db:migrate": "tsx scripts/migrate.ts",
     "test:webhook": "tsx scripts/test-webhook.ts"
   },
   "dependencies": {
-    "@libsql/client": "^0.18.0",
+    "@netlify/blobs": "^11.1.13",
     "lucide-react": "^0.563.0",
     "next": "^16.0.0",
     "qrcode": "^1.5.4",

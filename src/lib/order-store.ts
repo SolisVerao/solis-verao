@@ -1,66 +1,33 @@
 import crypto from "node:crypto";
 import {
-  ensureDatabaseSchema,
-  getDb,
-  getDbBackend,
-  isTursoConfigured,
-  type DbBackend,
-} from "@/lib/db";
+  getStorageBackend,
+  isPersistentStorageAvailable,
+  mapWithConcurrency,
+  openStore,
+  type StorageBackend,
+} from "@/lib/storage";
 import type { Order, OrderStatus } from "@/types/store";
 
-export type StoreBackend = DbBackend;
+export type StoreBackend = StorageBackend;
 
-export function getStoreBackend(): StoreBackend {
-  return getDbBackend();
+const ORDERS_STORE_NAME = "solis-orders";
+const PAYMENT_EVENTS_STORE_NAME = "solis-payment-events";
+
+function sanitizeSegment(raw: string): string {
+  const cleaned = raw.trim().replace(/[^a-zA-Z0-9._:-]/g, "_");
+  return cleaned || "unknown";
 }
 
-export function isPersistentStoreConfigured(): boolean {
-  return isTursoConfigured();
+function orderKey(id: string): string {
+  return `order/${sanitizeSegment(id)}`;
 }
 
-export function generateOrderId(): string {
-  return crypto.randomUUID();
+function sleepRandom(minMs: number, maxMs: number): Promise<void> {
+  const ms = Math.floor(minMs + Math.random() * (maxMs - minMs));
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function hydrateOrderRow(row: Record<string, unknown>): Order | null {
-  const rawJson = row.payload_json;
-  if (!rawJson) return null;
-  try {
-    const parsed = JSON.parse(String(rawJson)) as Order;
-    const totalCents =
-      Number(row.total_cents || 0) ||
-      parsed.totalCents ||
-      parsed.pricing?.totalCents ||
-      Math.round(Number(parsed.pricing?.total || 0) * 100);
-
-    return {
-      ...parsed,
-      status: (String(row.status || parsed.status || "pending") as OrderStatus),
-      fulfillmentStatus:
-        (String(
-          row.fulfillment_status || parsed.fulfillmentStatus || "aguardando"
-        ) as Order["fulfillmentStatus"]),
-      trackingCode:
-        row.tracking_code !== undefined
-          ? String(row.tracking_code || "")
-          : parsed.trackingCode,
-      totalCents,
-      mpPaymentId:
-        String(row.mp_payment_id || parsed.mpPaymentId || parsed.paymentData?.mpPaymentId || "") ||
-        undefined,
-      mpStatus: String(row.mp_status || parsed.mpStatus || "") || undefined,
-      paidAt: String(row.paid_at || parsed.paidAt || "") || undefined,
-      lastMpSyncAt:
-        String(row.last_mp_sync_at || parsed.lastMpSyncAt || "") || undefined,
-    };
-  } catch {
-    return null;
-  }
-}
-
-export async function saveOrder(order: Order): Promise<Order> {
-  await ensureDatabaseSchema();
-  const db = getDb();
+function normalizeOrder(order: Order): Order {
   const totalCents =
     order.totalCents ??
     order.pricing?.totalCents ??
@@ -68,89 +35,91 @@ export async function saveOrder(order: Order): Promise<Order> {
   const mpPaymentId =
     order.mpPaymentId || order.paymentData?.mpPaymentId || "";
 
-  const normalizedOrder: Order = {
+  return {
     ...order,
     totalCents,
     mpPaymentId: mpPaymentId || undefined,
+    fulfillmentStatus: order.fulfillmentStatus ?? "aguardando",
+    trackingCode: order.trackingCode ?? "",
   };
+}
 
-  await db.execute({
-    sql: `INSERT INTO orders (
-      id, status, fulfillment_status, tracking_code, total, total_cents,
-      payment_method, mp_payment_id, mp_status, paid_at, last_mp_sync_at,
-      created_at, updated_at, payload_json
-    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-    ON CONFLICT(id) DO UPDATE SET
-      status = excluded.status,
-      fulfillment_status = excluded.fulfillment_status,
-      tracking_code = excluded.tracking_code,
-      total = excluded.total,
-      total_cents = excluded.total_cents,
-      payment_method = excluded.payment_method,
-      mp_payment_id = excluded.mp_payment_id,
-      mp_status = excluded.mp_status,
-      paid_at = excluded.paid_at,
-      last_mp_sync_at = excluded.last_mp_sync_at,
-      updated_at = excluded.updated_at,
-      payload_json = excluded.payload_json`,
-    args: [
-      normalizedOrder.id,
-      normalizedOrder.status,
-      normalizedOrder.fulfillmentStatus ?? "aguardando",
-      normalizedOrder.trackingCode ?? "",
-      Number(normalizedOrder.pricing.total || 0),
-      totalCents,
-      normalizedOrder.paymentMethod,
-      mpPaymentId,
-      normalizedOrder.mpStatus ?? "",
-      normalizedOrder.paidAt ?? "",
-      normalizedOrder.lastMpSyncAt ?? "",
-      normalizedOrder.createdAt,
-      normalizedOrder.updatedAt,
-      JSON.stringify(normalizedOrder),
-    ],
-  });
+export function getStoreBackend(): StoreBackend {
+  return getStorageBackend();
+}
 
+export function isPersistentStoreConfigured(): boolean {
+  return isPersistentStorageAvailable();
+}
+
+export function generateOrderId(): string {
+  return crypto.randomUUID();
+}
+
+export async function saveOrder(order: Order): Promise<Order> {
+  const store = openStore(ORDERS_STORE_NAME);
+  const normalizedOrder = normalizeOrder(order);
+  await store.setJson(orderKey(normalizedOrder.id), normalizedOrder);
   return normalizedOrder;
 }
 
 export async function getOrderById(id: string): Promise<Order | null> {
-  await ensureDatabaseSchema();
-  const db = getDb();
-  const res = await db.execute({
-    sql: `SELECT payload_json, status, fulfillment_status, tracking_code,
-                 total_cents, mp_payment_id, mp_status, paid_at, last_mp_sync_at
-          FROM orders WHERE id = ?1 LIMIT 1`,
-    args: [id],
-  });
-
-  const row = res.rows[0] as Record<string, unknown> | undefined;
-  return row ? hydrateOrderRow(row) : null;
+  const store = openStore(ORDERS_STORE_NAME);
+  const found = await store.getJson<Order>(orderKey(id));
+  return found ? normalizeOrder(found) : null;
 }
 
 export async function updateOrder(
   id: string,
   updater: (current: Order) => Order
 ): Promise<Order | null> {
-  const current = await getOrderById(id);
-  if (!current) return null;
-  const updated = updater({
-    ...current,
-    updatedAt: new Date().toISOString(),
-  });
-  return saveOrder(updated);
+  const store = openStore(ORDERS_STORE_NAME);
+  const key = orderKey(id);
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const entry = await store.getJsonWithEtag<Order>(key);
+    if (!entry) return null;
+
+    const current = normalizeOrder(entry.data);
+    const updated = normalizeOrder(
+      updater({
+        ...current,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+
+    const res = await store.setJson(key, updated, { onlyIfMatch: entry.etag });
+    if (res.modified) {
+      return updated;
+    }
+
+    await sleepRandom(15, 45);
+  }
+
+  return getOrderById(id);
 }
 
 export async function touchOrderMpSync(
   id: string,
   syncIso = new Date().toISOString()
 ): Promise<void> {
-  await ensureDatabaseSchema();
-  const db = getDb();
-  await db.execute({
-    sql: "UPDATE orders SET last_mp_sync_at = ?1 WHERE id = ?2",
-    args: [syncIso, id],
-  });
+  const store = openStore(ORDERS_STORE_NAME);
+  const key = orderKey(id);
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const entry = await store.getJsonWithEtag<Order>(key);
+    if (!entry) return;
+
+    const updated = normalizeOrder({
+      ...entry.data,
+      lastMpSyncAt: syncIso,
+    });
+
+    const res = await store.setJson(key, updated, { onlyIfMatch: entry.etag });
+    if (res.modified) return;
+
+    await sleepRandom(10, 35);
+  }
 }
 
 export async function applyPaymentStatusUpdate(params: {
@@ -160,124 +129,86 @@ export async function applyPaymentStatusUpdate(params: {
   mpStatus: string;
   paidAt?: string;
 }): Promise<{ updated: Order | null; transitionedToApproved: boolean }> {
-  await ensureDatabaseSchema();
-  const db = getDb();
-  const current = await getOrderById(params.orderId);
-  if (!current) {
-    return { updated: null, transitionedToApproved: false };
-  }
+  const store = openStore(ORDERS_STORE_NAME);
+  const key = orderKey(params.orderId);
 
-  const nowIso = new Date().toISOString();
-  const effectivePaidAt =
-    params.nextStatus === "approved"
-      ? current.paidAt || params.paidAt || nowIso
-      : current.paidAt || "";
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const entry = await store.getJsonWithEtag<Order>(key);
+    if (!entry) {
+      return { updated: null, transitionedToApproved: false };
+    }
 
-  const nextOrder: Order = {
-    ...current,
-    status: params.nextStatus,
-    mpPaymentId: params.mpPaymentId || current.mpPaymentId,
-    mpStatus: params.mpStatus,
-    paidAt: effectivePaidAt || undefined,
-    lastMpSyncAt: nowIso,
-    updatedAt: nowIso,
-    paymentData: {
-      ...current.paymentData,
-      mpPaymentId: params.mpPaymentId || current.paymentData?.mpPaymentId,
-    },
-  };
+    const current = normalizeOrder(entry.data);
+    const nowIso = new Date().toISOString();
+    const effectivePaidAt =
+      params.nextStatus === "approved"
+        ? current.paidAt || params.paidAt || nowIso
+        : current.paidAt || "";
 
-  if (params.nextStatus === "approved") {
-    const res = await db.execute({
-      sql: `UPDATE orders
-            SET status = 'approved',
-                mp_payment_id = ?1,
-                mp_status = ?2,
-                paid_at = ?3,
-                last_mp_sync_at = ?4,
-                updated_at = ?4,
-                payload_json = ?5
-            WHERE id = ?6 AND status != 'approved'`,
-      args: [
-        nextOrder.mpPaymentId ?? "",
-        params.mpStatus,
-        effectivePaidAt,
-        nowIso,
-        JSON.stringify(nextOrder),
-        params.orderId,
-      ],
-    });
-    const changed = Number(res.rowsAffected || 0) > 0;
-    const latest = await getOrderById(params.orderId);
-    return { updated: latest, transitionedToApproved: changed };
-  }
-
-  if (params.nextStatus === "refunded") {
-    const res = await db.execute({
-      sql: `UPDATE orders
-            SET status = 'refunded',
-                mp_payment_id = ?1,
-                mp_status = ?2,
-                last_mp_sync_at = ?3,
-                updated_at = ?3,
-                payload_json = ?4
-            WHERE id = ?5 AND status != 'refunded'`,
-      args: [
-        nextOrder.mpPaymentId ?? "",
-        params.mpStatus,
-        nowIso,
-        JSON.stringify(nextOrder),
-        params.orderId,
-      ],
-    });
-    void res;
-    return {
-      updated: await getOrderById(params.orderId),
-      transitionedToApproved: false,
+    const baseUpdated: Order = {
+      ...current,
+      mpPaymentId: params.mpPaymentId || current.mpPaymentId,
+      mpStatus: params.mpStatus,
+      paidAt: effectivePaidAt || undefined,
+      lastMpSyncAt: nowIso,
+      updatedAt: nowIso,
+      paymentData: {
+        ...current.paymentData,
+        mpPaymentId: params.mpPaymentId || current.paymentData?.mpPaymentId,
+      },
     };
-  }
 
-  if (params.nextStatus === "rejected" || params.nextStatus === "cancelled") {
-    await db.execute({
-      sql: `UPDATE orders
-            SET status = ?1,
-                mp_payment_id = ?2,
-                mp_status = ?3,
-                last_mp_sync_at = ?4,
-                updated_at = ?4,
-                payload_json = ?5
-            WHERE id = ?6 AND status NOT IN ('approved', 'refunded')`,
-      args: [
-        params.nextStatus,
-        nextOrder.mpPaymentId ?? "",
-        params.mpStatus,
-        nowIso,
-        JSON.stringify(nextOrder),
-        params.orderId,
-      ],
-    });
-    return {
-      updated: await getOrderById(params.orderId),
-      transitionedToApproved: false,
-    };
-  }
+    if (params.nextStatus === "approved") {
+      if (current.status === "approved") {
+        return { updated: current, transitionedToApproved: false };
+      }
+      const nextOrder: Order = { ...baseUpdated, status: "approved" };
+      const res = await store.setJson(key, nextOrder, {
+        onlyIfMatch: entry.etag,
+      });
+      if (res.modified) {
+        return { updated: nextOrder, transitionedToApproved: true };
+      }
+    } else if (params.nextStatus === "refunded") {
+      if (current.status === "refunded") {
+        return { updated: current, transitionedToApproved: false };
+      }
+      const nextOrder: Order = { ...baseUpdated, status: "refunded" };
+      const res = await store.setJson(key, nextOrder, {
+        onlyIfMatch: entry.etag,
+      });
+      if (res.modified) {
+        return { updated: nextOrder, transitionedToApproved: false };
+      }
+    } else if (
+      params.nextStatus === "rejected" ||
+      params.nextStatus === "cancelled"
+    ) {
+      if (current.status === "approved" || current.status === "refunded") {
+        return { updated: current, transitionedToApproved: false };
+      }
+      const nextOrder: Order = { ...baseUpdated, status: params.nextStatus };
+      const res = await store.setJson(key, nextOrder, {
+        onlyIfMatch: entry.etag,
+      });
+      if (res.modified) {
+        return { updated: nextOrder, transitionedToApproved: false };
+      }
+    } else {
+      if (current.status !== "pending") {
+        return { updated: current, transitionedToApproved: false };
+      }
+      const nextOrder: Order = { ...baseUpdated, status: "pending" };
+      const res = await store.setJson(key, nextOrder, {
+        onlyIfMatch: entry.etag,
+      });
+      if (res.modified) {
+        return { updated: nextOrder, transitionedToApproved: false };
+      }
+    }
 
-  await db.execute({
-    sql: `UPDATE orders
-          SET mp_payment_id = ?1,
-              mp_status = ?2,
-              last_mp_sync_at = ?3,
-              updated_at = ?3,
-              payload_json = ?4
-          WHERE id = ?5 AND status = 'pending'`,
-    args: [
-      nextOrder.mpPaymentId ?? "",
-      params.mpStatus,
-      nowIso,
-      JSON.stringify(nextOrder),
-      params.orderId,
-    ],
-  });
+    await sleepRandom(15, 55);
+  }
 
   return {
     updated: await getOrderById(params.orderId),
@@ -292,57 +223,59 @@ export async function recordPaymentEvent(event: {
   requestId?: string;
   payloadHash?: string;
 }): Promise<boolean> {
-  await ensureDatabaseSchema();
-  const db = getDb();
-  const res = await db.execute({
-    sql: `INSERT OR IGNORE INTO payment_events
-          (id, mp_payment_id, event_type, request_id, payload_hash, received_at)
-          VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
-    args: [
-      event.id,
-      event.mpPaymentId,
-      event.eventType,
-      event.requestId ?? "",
-      event.payloadHash ?? "",
-      new Date().toISOString(),
-    ],
-  });
-  return Number(res.rowsAffected || 0) > 0;
+  const store = openStore(PAYMENT_EVENTS_STORE_NAME);
+  const key = `evt/${sanitizeSegment(event.id)}`;
+  const res = await store.setJson(
+    key,
+    {
+      ...event,
+      receivedAt: new Date().toISOString(),
+    },
+    { onlyIfNew: true }
+  );
+  return res.modified;
 }
 
 export async function listOrders(limit = 150): Promise<Order[]> {
-  await ensureDatabaseSchema();
   const safeLimit = Math.max(1, Math.min(300, limit));
-  const db = getDb();
+  const store = openStore(ORDERS_STORE_NAME);
+  const keys = await store.listKeys("order/");
+  if (keys.length === 0) return [];
 
-  const res = await db.execute({
-    sql: `SELECT payload_json, status, fulfillment_status, tracking_code,
-                 total_cents, mp_payment_id, mp_status, paid_at, last_mp_sync_at
-          FROM orders ORDER BY created_at DESC LIMIT ?1`,
-    args: [safeLimit],
-  });
+  const entries = await mapWithConcurrency(keys, 20, (key) =>
+    store.getJson<Order>(key)
+  );
 
-  const parsed: Order[] = [];
-  for (const row of res.rows) {
-    const hydrated = hydrateOrderRow(row as Record<string, unknown>);
-    if (hydrated) parsed.push(hydrated);
-  }
-  return parsed;
+  return entries
+    .filter((item): item is Order => Boolean(item && item.id))
+    .map(normalizeOrder)
+    .sort((a, b) =>
+      String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
+    )
+    .slice(0, safeLimit);
 }
 
 export async function clearOrders(
   scope: "demo" | "all" = "demo"
 ): Promise<void> {
-  await ensureDatabaseSchema();
-  const db = getDb();
+  const store = openStore(ORDERS_STORE_NAME);
+  const keys = await store.listKeys("order/");
+  if (keys.length === 0) return;
 
   if (scope === "all") {
-    await db.execute({ sql: "DELETE FROM orders" });
+    await store.deleteKeys(keys);
     return;
   }
 
-  await db.execute({
-    sql: "DELETE FROM orders WHERE payload_json LIKE ?1",
-    args: ['%"mode":"demo"%'],
+  const demoKeys: string[] = [];
+  await mapWithConcurrency(keys, 20, async (key) => {
+    const order = await store.getJson<Order>(key);
+    if (order?.mode === "demo") {
+      demoKeys.push(key);
+    }
   });
+
+  if (demoKeys.length > 0) {
+    await store.deleteKeys(demoKeys);
+  }
 }

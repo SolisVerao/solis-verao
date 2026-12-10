@@ -25,6 +25,7 @@ yarn-error.log*
 !.env.example
 
 # runtime & local database
+/.data/
 /local.db
 /local.db-*
 *.db

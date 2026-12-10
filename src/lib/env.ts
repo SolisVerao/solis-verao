@@ -61,50 +61,10 @@ export function isPublicHttpsUrl(urlStr: string): boolean {
     ) {
       return false;
     }
-    return true;
+  return true;
   } catch {
     return false;
   }
-}
-
-export function isTursoConfigured(): boolean {
-  const url = cleanEnv(process.env.TURSO_DATABASE_URL);
-  return Boolean(url && !url.startsWith("file:"));
-}
-
-export function getTursoConfig(): {
-  url: string;
-  authToken?: string;
-  isRemote: boolean;
-} {
-  const rawUrl = cleanEnv(process.env.TURSO_DATABASE_URL);
-  const authToken = cleanEnv(process.env.TURSO_AUTH_TOKEN);
-
-  if (rawUrl) {
-    const isFile = rawUrl.startsWith("file:");
-    if (!isFile && !authToken && process.env.NODE_ENV === "production") {
-      throw new Error(
-        "Variável de ambiente obrigatória ausente: TURSO_AUTH_TOKEN (necessária em produção com TURSO_DATABASE_URL)."
-      );
-    }
-    return {
-      url: rawUrl,
-      authToken: authToken || undefined,
-      isRemote: !isFile,
-    };
-  }
-
-  if (process.env.NODE_ENV === "production") {
-    throw new Error(
-      "Variáveis de ambiente obrigatórias ausentes em produção: TURSO_DATABASE_URL e TURSO_AUTH_TOKEN."
-    );
-  }
-
-  return {
-    url: "file:local.db",
-    authToken: undefined,
-    isRemote: false,
-  };
 }
 
 export function getAdminPassword(): string {
@@ -119,8 +79,6 @@ export function validateProductionEnv(options?: { throwOnError?: boolean }): {
     ["MP_ACCESS_TOKEN", getMpAccessToken()],
     ["MP_WEBHOOK_SECRET", getMpWebhookSecret()],
     ["SITE_URL", cleanEnv(process.env.SITE_URL) || cleanEnv(process.env.URL)],
-    ["TURSO_DATABASE_URL", cleanEnv(process.env.TURSO_DATABASE_URL)],
-    ["TURSO_AUTH_TOKEN", cleanEnv(process.env.TURSO_AUTH_TOKEN)],
     ["ADMIN_PASSWORD", getAdminPassword()],
   ];
 

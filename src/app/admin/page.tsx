@@ -43,7 +43,7 @@ import type { FulfillmentStatus, Order } from "@/types/store";
 
 interface AdminMeta {
   paymentMode: "production" | "sandbox" | "demo";
-  storeBackend?: "turso" | "sqlite-local";
+  storeBackend?: "netlify-blobs" | "local-json";
   persistentStore: boolean;
   isDefaultPassword: boolean;
 }
@@ -491,7 +491,9 @@ export default function AdminDashboardPage() {
                 autoFocus
               />
               <p className="text-[11px] text-[#64748B] mt-1.5">
-                Em modo teste local (sem Mercado Pago ativo), a senha padrão é{" "}
+                Enquanto <code className="font-semibold">ADMIN_PASSWORD</code>{" "}
+                não estiver configurada na Netlify (modo demonstração), a senha
+                padrão é{" "}
                 <code className="bg-[#FAF7F2] px-1.5 py-0.5 rounded font-bold text-[#0B2545]">
                   solis2026
                 </code>
@@ -522,9 +524,9 @@ export default function AdminDashboardPage() {
 
   const ov = dashboard?.overview;
   const backendLabel =
-    meta?.storeBackend === "turso"
-      ? "Turso Ativo"
-      : "SQLite Local (local.db)";
+    meta?.storeBackend === "netlify-blobs"
+      ? "Netlify Blobs Ativo"
+      : "Armazenamento Local (.data)";
 
   return (
     <div className="min-h-screen bg-[#FAF7F2] text-[#0B2545]">
