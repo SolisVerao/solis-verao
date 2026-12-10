@@ -20,6 +20,7 @@ import { getShippingOptionsForCart } from "@/lib/pricing";
 export function ProductQuickViewModal() {
   const { quickViewProduct, setQuickViewProduct, addItem, buyNow } = useCart();
   const [selectedVariantId, setSelectedVariantId] = useState("");
+  const [activeImage, setActiveImage] = useState("");
   const [quantity, setQuantity] = useState(1);
   const [cepInput, setCepInput] = useState("");
   const [shippingPreview, setShippingPreview] = useState<string | null>(null);
@@ -27,6 +28,7 @@ export function ProductQuickViewModal() {
   useEffect(() => {
     if (quickViewProduct) {
       setSelectedVariantId(quickViewProduct.variants[0]?.id ?? "");
+      setActiveImage(quickViewProduct.image);
       setQuantity(1);
       setShippingPreview(null);
     }
@@ -102,12 +104,43 @@ export function ProductQuickViewModal() {
         <div className="grid grid-cols-1 md:grid-cols-12">
           {/* Imagem */}
           <div className="md:col-span-5 bg-[#FAF7F2] p-5 flex flex-col justify-between gap-4">
-            <div className="aspect-square rounded-2xl overflow-hidden bg-white border border-[#E7E1D7]">
-              <img
-                src={quickViewProduct.image}
-                alt={quickViewProduct.name}
-                className="w-full h-full object-cover"
-              />
+            <div className="space-y-3">
+              <div className="aspect-square rounded-2xl overflow-hidden bg-white border border-[#E7E1D7]">
+                <img
+                  src={activeImage || quickViewProduct.image}
+                  alt={quickViewProduct.name}
+                  className="w-full h-full object-contain p-2"
+                />
+              </div>
+
+              {quickViewProduct.gallery &&
+                quickViewProduct.gallery.length > 1 && (
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                    {quickViewProduct.gallery.map((imgUrl, idx) => {
+                      const isSelected =
+                        (activeImage || quickViewProduct.image) === imgUrl;
+                      return (
+                        <button
+                          key={imgUrl}
+                          type="button"
+                          onClick={() => setActiveImage(imgUrl)}
+                          aria-label={`Ver foto ${idx + 1} de ${quickViewProduct.shortName}`}
+                          className={`w-14 h-14 rounded-xl overflow-hidden bg-white border-2 shrink-0 cursor-pointer transition-all ${
+                            isSelected
+                              ? "border-[#0E9AA7] ring-1 ring-[#0E9AA7]"
+                              : "border-[#E7E1D7] hover:border-[#94A3B8]"
+                          }`}
+                        >
+                          <img
+                            src={imgUrl}
+                            alt={`${quickViewProduct.shortName} miniatura ${idx + 1}`}
+                            className="w-full h-full object-contain p-0.5"
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
             </div>
 
             <div className="grid grid-cols-2 gap-2 text-xs">

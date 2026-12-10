@@ -37,7 +37,7 @@ export function ProductCard({ product }: ProductCardProps) {
   return (
     <article className="group bg-white rounded-2xl border border-[#E7E1D7] hover:border-[#0E9AA7]/60 shadow-2xs hover:shadow-lg transition-all duration-200 flex flex-col overflow-hidden">
       {/* Imagem */}
-      <div className="relative aspect-square bg-[#FAF7F2] overflow-hidden">
+      <div className="relative aspect-square bg-white overflow-hidden">
         <button
           type="button"
           onClick={() => setQuickViewProduct(product)}
@@ -48,7 +48,7 @@ export function ProductCard({ product }: ProductCardProps) {
             src={product.image}
             alt={product.name}
             loading="lazy"
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+            className="w-full h-full object-contain p-1 group-hover:scale-105 transition-transform duration-300"
           />
         </button>
 

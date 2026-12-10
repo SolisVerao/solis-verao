@@ -23,11 +23,11 @@ export function ComboSpotlightSection() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="rounded-3xl bg-gradient-to-br from-[#0B2545] to-[#0E4D64] text-white overflow-hidden shadow-xl">
           <div className="grid grid-cols-1 lg:grid-cols-12 items-center">
-            <div className="lg:col-span-5 relative h-72 sm:h-96 lg:h-full min-h-[320px]">
+            <div className="lg:col-span-5 relative bg-white h-72 sm:h-96 lg:h-full min-h-[320px] flex items-center justify-center p-4">
               <img
-                src="/images/kit-praia-completo.jpg"
-                alt="Kit Praia Completo Solis com guarda-sol listrado e duas cadeiras de alumínio"
-                className="w-full h-full object-cover"
+                src="/images/kit-praia-completo.jpg?v=3"
+                alt="Kit Praia Completo Solis com guarda-sol e cadeira dupla com cooler"
+                className="w-full h-full max-h-[380px] object-contain"
               />
               <span className="absolute top-4 left-4 bg-[#B91C1C] text-white text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full shadow-md">
                 NATAL -50% OFF

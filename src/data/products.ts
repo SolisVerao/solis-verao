@@ -49,7 +49,11 @@ export const PRODUCTS: Product[] = [
     tagline: "Montagem em 10 min • Bordas reforçadas de 3 anéis para toda a família",
     description:
       "Piscina inflável retangular com PVC tripla camada resistente ao sol e válvula de escoamento rápido. Ideal para reunir adultos e crianças no quintal durante as festas de fim de ano.",
-    image: "/images/piscina-familiar-grande.jpg",
+    image: "/images/piscina-familiar-grande.jpg?v=3",
+    gallery: [
+      "/images/piscina-familiar-grande.jpg?v=3",
+      "/images/piscina-familiar-grande-2.jpg?v=3",
+    ],
     price: 194.95,
     compareAtPrice: 389.9,
     rating: 4.9,
@@ -95,7 +99,8 @@ export const PRODUCTS: Product[] = [
     tagline: "Altura segura e compacta • Perfeita para terraços, varandas e quintais",
     description:
       "Desenvolvida para refrescar adultos e crianças com total segurança. Possui 3 câmaras de ar independentes e material atóxico de secagem rápida.",
-    image: "/images/piscina-adulto-crianca.jpg",
+    image: "/images/piscina-adulto-crianca.jpg?v=3",
+    gallery: ["/images/piscina-adulto-crianca.jpg?v=3"],
     price: 114.95,
     compareAtPrice: 229.9,
     rating: 4.8,
@@ -138,7 +143,12 @@ export const PRODUCTS: Product[] = [
     tagline: "Estrutura em aço anticorrosivo • Para uso intenso no verão inteiro",
     description:
       "Projetada para áreas externas com estrutura tubular galvanizada e lona reforçada em poliéster trançado. Suporta até 6 adultos com folga.",
-    image: "/images/piscina-quintal-externa.jpg",
+    image: "/images/piscina-quintal-externa.jpg?v=3",
+    gallery: [
+      "/images/piscina-quintal-externa.jpg?v=3",
+      "/images/piscina-quintal-externa-2.jpg?v=3",
+      "/images/piscina-quintal-externa-3.jpg?v=3",
+    ],
     price: 289.95,
     compareAtPrice: 579.9,
     rating: 5.0,
@@ -285,7 +295,11 @@ export const PRODUCTS: Product[] = [
     tagline: "Motor silencioso 126W • 3 velocidades + oscilação horizontal suave",
     description:
       "Refresque quartos e salas sem ruído incômodo. Hélice aerodinâmica de 6 pás que entrega fluxo contínuo com baixo consumo de energia (Selo Procel A).",
-    image: "/images/ventilador-mesa.jpg",
+    image: "/images/ventilador-mesa.jpg?v=3",
+    gallery: [
+      "/images/ventilador-mesa.jpg?v=3",
+      "/images/ventilador-mesa-2.jpg?v=3",
+    ],
     price: 79.95,
     compareAtPrice: 159.9,
     rating: 4.8,
@@ -351,7 +365,8 @@ export const PRODUCTS: Product[] = [
     tagline: "Circulação intensa em segundos • Grade turbina direcionável 180°",
     description:
       "Para dias de calor extremo acima de 35°C. O bocal turbina concentra e projeta o jato de ar a até 8 metros de distância com estabilidade total no piso ou bancada.",
-    image: "/images/ventilador-turbo.jpg",
+    image: "/images/ventilador-turbo.jpg?v=3",
+    gallery: ["/images/ventilador-turbo.jpg?v=3"],
     price: 99.95,
     compareAtPrice: 199.9,
     rating: 4.9,
@@ -419,7 +434,12 @@ export const PRODUCTS: Product[] = [
     tagline: "Motor 200W blindado • Ideal para áreas externas, varandas e churrasqueiras",
     description:
       "Desempenho comercial com visual moderno para áreas gourmet e salões de festa. Grade metálica reforçada e fluxo massivo que afasta o mormaço.",
-    image: "/images/ventilador-alta-potencia.jpg",
+    image: "/images/ventilador-alta-potencia.jpg?v=3",
+    gallery: [
+      "/images/ventilador-alta-potencia.jpg?v=3",
+      "/images/ventilador-alta-potencia-2.jpg?v=3",
+      "/images/ventilador-alta-potencia-3.jpg?v=3",
+    ],
     price: 169.95,
     compareAtPrice: 339.9,
     rating: 5.0,
@@ -460,7 +480,13 @@ export const PRODUCTS: Product[] = [
     tagline: "Promoção de Natal • Economize R$ 234,95 no kit completo",
     description:
       "Tudo o que você precisa para passar o dia na praia com conforto de resort: 1 Guarda-Sol 2,0m com proteção FPS 50+, 2 Cadeiras Dobráveis em Alumínio (não enferrujam), 1 Esteira dupla face e 1 Bolsa de Palha espaçosa.",
-    image: "/images/kit-praia-completo.jpg",
+    image: "/images/kit-praia-completo.jpg?v=3",
+    gallery: [
+      "/images/kit-praia-completo.jpg?v=3",
+      "/images/kit-praia-completo-2.jpg?v=3",
+      "/images/kit-praia-completo-3.jpg?v=3",
+      "/images/kit-praia-completo-4.jpg?v=3",
+    ],
     price: 234.95,
     compareAtPrice: 469.9,
     rating: 5.0,
@@ -539,7 +565,13 @@ export const PRODUCTS: Product[] = [
     tagline: "Levíssima (2,1 kg) e não enferruja na maresia • Suporta até 115 kg",
     description:
       "A favorita do litoral brasileiro: tubos 100% em alumínio polido, tecido Sannet respirável que seca em minutos e encosto confortável para longas horas na areia.",
-    image: "/images/cadeira-dobravel-tradicional.jpg",
+    image: "/images/cadeira-dobravel-tradicional.jpg?v=3",
+    gallery: [
+      "/images/cadeira-dobravel-tradicional.jpg?v=3",
+      "/images/cadeira-dobravel-tradicional-2.jpg?v=3",
+      "/images/cadeira-dobravel-tradicional-3.jpg?v=3",
+      "/images/cadeira-dobravel-tradicional-4.jpg?v=3",
+    ],
     price: 47.45,
     compareAtPrice: 94.9,
     rating: 4.9,
@@ -579,7 +611,11 @@ export const PRODUCTS: Product[] = [
     tagline: "Deita totalmente (180°) • Apoio traseiro para virar espreguiçadeira",
     description:
       "Regule em 8 posições diferentes até ficar completamente horizontal. Conta com suporte traseiro para apoiar na areia sem afundar e apoio de braço anatômico.",
-    image: "/images/cadeira-reclinavel.jpg?v=2",
+    image: "/images/cadeira-reclinavel.jpg?v=3",
+    gallery: [
+      "/images/cadeira-reclinavel.jpg?v=3",
+      "/images/cadeira-reclinavel-2.jpg?v=3",
+    ],
     price: 84.95,
     compareAtPrice: 169.9,
     rating: 4.9,
@@ -620,7 +656,12 @@ export const PRODUCTS: Product[] = [
     tagline: "Bebida gelada ao alcance da mão • Bolsa térmica para 6 latas no braço",
     description:
       "Conforto absoluto sem precisar levantar da cadeira. Possui bolsa térmica removível acoplada sob o apoio de braço com zíper duplo e porta-copos superior.",
-    image: "/images/cadeira-cooler-integrado.jpg?v=2",
+    image: "/images/cadeira-cooler-integrado.jpg?v=3",
+    gallery: [
+      "/images/cadeira-cooler-integrado.jpg?v=3",
+      "/images/cadeira-cooler-integrado-2.jpg?v=3",
+      "/images/cadeira-cooler-integrado-3.jpg?v=3",
+    ],
     price: 109.95,
     compareAtPrice: 219.9,
     rating: 4.9,

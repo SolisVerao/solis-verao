@@ -35,6 +35,7 @@ export interface Product {
   tagline: string;
   description: string;
   image: string;
+  gallery?: string[];
   price: number;
   compareAtPrice: number;
   rating: number;
