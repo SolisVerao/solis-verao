@@ -81,7 +81,12 @@ export interface ShippingOption {
 
 export type PaymentMethod = "pix" | "credit_card" | "boleto";
 
-export type OrderStatus = "pending" | "approved" | "rejected" | "cancelled";
+export type OrderStatus =
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "cancelled"
+  | "refunded";
 
 export type FulfillmentStatus = "aguardando" | "enviado" | "entregue";
 
@@ -123,6 +128,7 @@ export interface OrderPricingBreakdown {
   installments: number;
   installmentValue: number;
   total: number;
+  totalCents?: number;
   totalSavings: number;
 }
 
@@ -155,6 +161,11 @@ export interface Order {
   trackingCode?: string;
   mode: "mercadopago" | "demo";
   paymentMethod: PaymentMethod;
+  totalCents?: number;
+  mpPaymentId?: string;
+  mpStatus?: string;
+  paidAt?: string;
+  lastMpSyncAt?: string;
   customer: OrderCustomer;
   address: OrderAddress;
   items: ResolvedCartItem[];

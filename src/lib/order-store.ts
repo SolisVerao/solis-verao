@@ -1,223 +1,131 @@
-import fs from "node:fs";
-import path from "node:path";
-import { getCloudflareD1 } from "@/lib/cloudflare-d1";
-import type { Order } from "@/types/store";
+import crypto from "node:crypto";
+import {
+  ensureDatabaseSchema,
+  getDb,
+  getDbBackend,
+  isTursoConfigured,
+  type DbBackend,
+} from "@/lib/db";
+import type { Order, OrderStatus } from "@/types/store";
 
-const memoryFallback = new Map<string, Order>();
-
-const ORDER_KEY_PREFIX = "solis:order:";
-const ORDERS_INDEX_KEY = "solis:orders:idx";
-
-export type StoreBackend = "cloudflare-d1" | "redis-kv" | "local";
-
-function getRedisConfig(): { url: string; token: string } | null {
-  const url =
-    process.env.KV_REST_API_URL?.trim() ||
-    process.env.UPSTASH_REDIS_REST_URL?.trim() ||
-    "";
-  const token =
-    process.env.KV_REST_API_TOKEN?.trim() ||
-    process.env.UPSTASH_REDIS_REST_TOKEN?.trim() ||
-    "";
-
-  if (!url || !token) return null;
-  return { url: url.replace(/\/$/, ""), token };
-}
+export type StoreBackend = DbBackend;
 
 export function getStoreBackend(): StoreBackend {
-  if (getCloudflareD1()) return "cloudflare-d1";
-  if (getRedisConfig()) return "redis-kv";
-  return "local";
+  return getDbBackend();
 }
 
 export function isPersistentStoreConfigured(): boolean {
-  return getStoreBackend() !== "local";
+  return isTursoConfigured();
 }
 
-async function redisFetch<T>(
-  endpoint: string,
-  method: "GET" | "POST" = "POST",
-  body?: unknown
-): Promise<T | null> {
-  const cfg = getRedisConfig();
-  if (!cfg) return null;
-
-  try {
-    const res = await fetch(`${cfg.url}${endpoint}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${cfg.token}`,
-        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      cache: "no-store",
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
-  } catch {
-    return null;
-  }
+export function generateOrderId(): string {
+  return crypto.randomUUID();
 }
 
-function getOrdersPaths(): { dataDir: string; ordersFile: string } | null {
+function hydrateOrderRow(row: Record<string, unknown>): Order | null {
+  const rawJson = row.payload_json;
+  if (!rawJson) return null;
   try {
-    const cwd = typeof process.cwd === "function" ? process.cwd() : "";
-    if (!cwd) return null;
-    const dataDir = path.join(cwd, "data");
+    const parsed = JSON.parse(String(rawJson)) as Order;
+    const totalCents =
+      Number(row.total_cents || 0) ||
+      parsed.totalCents ||
+      parsed.pricing?.totalCents ||
+      Math.round(Number(parsed.pricing?.total || 0) * 100);
+
     return {
-      dataDir,
-      ordersFile: path.join(dataDir, "orders.json"),
+      ...parsed,
+      status: (String(row.status || parsed.status || "pending") as OrderStatus),
+      fulfillmentStatus:
+        (String(
+          row.fulfillment_status || parsed.fulfillmentStatus || "aguardando"
+        ) as Order["fulfillmentStatus"]),
+      trackingCode:
+        row.tracking_code !== undefined
+          ? String(row.tracking_code || "")
+          : parsed.trackingCode,
+      totalCents,
+      mpPaymentId:
+        String(row.mp_payment_id || parsed.mpPaymentId || parsed.paymentData?.mpPaymentId || "") ||
+        undefined,
+      mpStatus: String(row.mp_status || parsed.mpStatus || "") || undefined,
+      paidAt: String(row.paid_at || parsed.paidAt || "") || undefined,
+      lastMpSyncAt:
+        String(row.last_mp_sync_at || parsed.lastMpSyncAt || "") || undefined,
     };
   } catch {
     return null;
   }
 }
 
-function ensureDataFile(): string | null {
-  try {
-    const paths = getOrdersPaths();
-    if (!paths) return null;
-    if (!fs.existsSync(/*turbopackIgnore: true*/ paths.dataDir)) {
-      fs.mkdirSync(/*turbopackIgnore: true*/ paths.dataDir, { recursive: true });
-    }
-    if (!fs.existsSync(/*turbopackIgnore: true*/ paths.ordersFile)) {
-      fs.writeFileSync(/*turbopackIgnore: true*/ paths.ordersFile, "[]", "utf8");
-    }
-    return paths.ordersFile;
-  } catch {
-    return null;
-  }
-}
-
-function readAllOrdersFromDisk(): Order[] {
-  const ordersFile = ensureDataFile();
-  if (!ordersFile) {
-    return Array.from(memoryFallback.values());
-  }
-  try {
-    const raw = fs.readFileSync(/*turbopackIgnore: true*/ ordersFile, "utf8");
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as Order[]) : [];
-  } catch {
-    return Array.from(memoryFallback.values());
-  }
-}
-
-function writeAllOrdersToDisk(orders: Order[]): void {
-  for (const order of orders) {
-    memoryFallback.set(order.id, order);
-  }
-  const ordersFile = ensureDataFile();
-  if (!ordersFile) return;
-  try {
-    fs.writeFileSync(
-      /*turbopackIgnore: true*/ ordersFile,
-      JSON.stringify(orders, null, 2),
-      "utf8"
-    );
-  } catch {
-    // Fallback em memória já atualizado (serverless read-only)
-  }
-}
-
-export function generateOrderId(): string {
-  const num = Math.floor(1000 + Math.random() * 9000);
-  const year = new Date().getFullYear();
-  return `SV-${year}-${num}`;
-}
-
 export async function saveOrder(order: Order): Promise<Order> {
-  memoryFallback.set(order.id, order);
+  await ensureDatabaseSchema();
+  const db = getDb();
+  const totalCents =
+    order.totalCents ??
+    order.pricing?.totalCents ??
+    Math.round(Number(order.pricing?.total || 0) * 100);
+  const mpPaymentId =
+    order.mpPaymentId || order.paymentData?.mpPaymentId || "";
 
-  const d1 = getCloudflareD1();
-  if (d1) {
-    try {
-      await d1
-        .prepare(
-          `INSERT INTO orders (id, status, fulfillment_status, tracking_code, total, payment_method, created_at, updated_at, payload_json)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-           ON CONFLICT(id) DO UPDATE SET
-             status = excluded.status,
-             fulfillment_status = excluded.fulfillment_status,
-             tracking_code = excluded.tracking_code,
-             total = excluded.total,
-             payment_method = excluded.payment_method,
-             updated_at = excluded.updated_at,
-             payload_json = excluded.payload_json`
-        )
-        .bind(
-          order.id,
-          order.status,
-          order.fulfillmentStatus ?? "aguardando",
-          order.trackingCode ?? "",
-          order.pricing.total,
-          order.paymentMethod,
-          order.createdAt,
-          order.updatedAt,
-          JSON.stringify(order)
-        )
-        .run();
-      return order;
-    } catch {
-      // Continua para próximos backends se houver falha transitória
-    }
-  }
+  const normalizedOrder: Order = {
+    ...order,
+    totalCents,
+    mpPaymentId: mpPaymentId || undefined,
+  };
 
-  if (getRedisConfig()) {
-    const score = new Date(order.createdAt).getTime() || Date.now();
-    await redisFetch("/pipeline", "POST", [
-      ["SET", `${ORDER_KEY_PREFIX}${order.id}`, JSON.stringify(order)],
-      ["ZADD", ORDERS_INDEX_KEY, String(score), order.id],
-    ]);
-  }
+  await db.execute({
+    sql: `INSERT INTO orders (
+      id, status, fulfillment_status, tracking_code, total, total_cents,
+      payment_method, mp_payment_id, mp_status, paid_at, last_mp_sync_at,
+      created_at, updated_at, payload_json
+    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+    ON CONFLICT(id) DO UPDATE SET
+      status = excluded.status,
+      fulfillment_status = excluded.fulfillment_status,
+      tracking_code = excluded.tracking_code,
+      total = excluded.total,
+      total_cents = excluded.total_cents,
+      payment_method = excluded.payment_method,
+      mp_payment_id = excluded.mp_payment_id,
+      mp_status = excluded.mp_status,
+      paid_at = excluded.paid_at,
+      last_mp_sync_at = excluded.last_mp_sync_at,
+      updated_at = excluded.updated_at,
+      payload_json = excluded.payload_json`,
+    args: [
+      normalizedOrder.id,
+      normalizedOrder.status,
+      normalizedOrder.fulfillmentStatus ?? "aguardando",
+      normalizedOrder.trackingCode ?? "",
+      Number(normalizedOrder.pricing.total || 0),
+      totalCents,
+      normalizedOrder.paymentMethod,
+      mpPaymentId,
+      normalizedOrder.mpStatus ?? "",
+      normalizedOrder.paidAt ?? "",
+      normalizedOrder.lastMpSyncAt ?? "",
+      normalizedOrder.createdAt,
+      normalizedOrder.updatedAt,
+      JSON.stringify(normalizedOrder),
+    ],
+  });
 
-  const existing = readAllOrdersFromDisk();
-  const idx = existing.findIndex((o) => o.id === order.id);
-  if (idx >= 0) {
-    existing[idx] = order;
-  } else {
-    existing.unshift(order);
-  }
-  writeAllOrdersToDisk(existing.slice(0, 500));
-  return order;
+  return normalizedOrder;
 }
 
 export async function getOrderById(id: string): Promise<Order | null> {
-  const d1 = getCloudflareD1();
-  if (d1) {
-    try {
-      const row = await d1
-        .prepare("SELECT payload_json FROM orders WHERE id = ?1 LIMIT 1")
-        .bind(id)
-        .first<{ payload_json?: string }>();
-      if (row?.payload_json) {
-        const parsed = JSON.parse(row.payload_json) as Order;
-        memoryFallback.set(parsed.id, parsed);
-        return parsed;
-      }
-    } catch {
-      // Continua para fallback
-    }
-  }
+  await ensureDatabaseSchema();
+  const db = getDb();
+  const res = await db.execute({
+    sql: `SELECT payload_json, status, fulfillment_status, tracking_code,
+                 total_cents, mp_payment_id, mp_status, paid_at, last_mp_sync_at
+          FROM orders WHERE id = ?1 LIMIT 1`,
+    args: [id],
+  });
 
-  if (getRedisConfig()) {
-    const res = await redisFetch<{ result?: string | null }>(
-      `/get/${encodeURIComponent(`${ORDER_KEY_PREFIX}${id}`)}`,
-      "GET"
-    );
-    if (res?.result) {
-      try {
-        const parsed = JSON.parse(res.result) as Order;
-        memoryFallback.set(parsed.id, parsed);
-        return parsed;
-      } catch {
-        // Segue para fallback
-      }
-    }
-  }
-
-  const fromDisk = readAllOrdersFromDisk().find((o) => o.id === id);
-  return fromDisk ?? memoryFallback.get(id) ?? null;
+  const row = res.rows[0] as Record<string, unknown> | undefined;
+  return row ? hydrateOrderRow(row) : null;
 }
 
 export async function updateOrder(
@@ -233,117 +141,208 @@ export async function updateOrder(
   return saveOrder(updated);
 }
 
+export async function touchOrderMpSync(
+  id: string,
+  syncIso = new Date().toISOString()
+): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDb();
+  await db.execute({
+    sql: "UPDATE orders SET last_mp_sync_at = ?1 WHERE id = ?2",
+    args: [syncIso, id],
+  });
+}
+
+export async function applyPaymentStatusUpdate(params: {
+  orderId: string;
+  nextStatus: OrderStatus;
+  mpPaymentId: string;
+  mpStatus: string;
+  paidAt?: string;
+}): Promise<{ updated: Order | null; transitionedToApproved: boolean }> {
+  await ensureDatabaseSchema();
+  const db = getDb();
+  const current = await getOrderById(params.orderId);
+  if (!current) {
+    return { updated: null, transitionedToApproved: false };
+  }
+
+  const nowIso = new Date().toISOString();
+  const effectivePaidAt =
+    params.nextStatus === "approved"
+      ? current.paidAt || params.paidAt || nowIso
+      : current.paidAt || "";
+
+  const nextOrder: Order = {
+    ...current,
+    status: params.nextStatus,
+    mpPaymentId: params.mpPaymentId || current.mpPaymentId,
+    mpStatus: params.mpStatus,
+    paidAt: effectivePaidAt || undefined,
+    lastMpSyncAt: nowIso,
+    updatedAt: nowIso,
+    paymentData: {
+      ...current.paymentData,
+      mpPaymentId: params.mpPaymentId || current.paymentData?.mpPaymentId,
+    },
+  };
+
+  if (params.nextStatus === "approved") {
+    const res = await db.execute({
+      sql: `UPDATE orders
+            SET status = 'approved',
+                mp_payment_id = ?1,
+                mp_status = ?2,
+                paid_at = ?3,
+                last_mp_sync_at = ?4,
+                updated_at = ?4,
+                payload_json = ?5
+            WHERE id = ?6 AND status != 'approved'`,
+      args: [
+        nextOrder.mpPaymentId ?? "",
+        params.mpStatus,
+        effectivePaidAt,
+        nowIso,
+        JSON.stringify(nextOrder),
+        params.orderId,
+      ],
+    });
+    const changed = Number(res.rowsAffected || 0) > 0;
+    const latest = await getOrderById(params.orderId);
+    return { updated: latest, transitionedToApproved: changed };
+  }
+
+  if (params.nextStatus === "refunded") {
+    const res = await db.execute({
+      sql: `UPDATE orders
+            SET status = 'refunded',
+                mp_payment_id = ?1,
+                mp_status = ?2,
+                last_mp_sync_at = ?3,
+                updated_at = ?3,
+                payload_json = ?4
+            WHERE id = ?5 AND status != 'refunded'`,
+      args: [
+        nextOrder.mpPaymentId ?? "",
+        params.mpStatus,
+        nowIso,
+        JSON.stringify(nextOrder),
+        params.orderId,
+      ],
+    });
+    void res;
+    return {
+      updated: await getOrderById(params.orderId),
+      transitionedToApproved: false,
+    };
+  }
+
+  if (params.nextStatus === "rejected" || params.nextStatus === "cancelled") {
+    await db.execute({
+      sql: `UPDATE orders
+            SET status = ?1,
+                mp_payment_id = ?2,
+                mp_status = ?3,
+                last_mp_sync_at = ?4,
+                updated_at = ?4,
+                payload_json = ?5
+            WHERE id = ?6 AND status NOT IN ('approved', 'refunded')`,
+      args: [
+        params.nextStatus,
+        nextOrder.mpPaymentId ?? "",
+        params.mpStatus,
+        nowIso,
+        JSON.stringify(nextOrder),
+        params.orderId,
+      ],
+    });
+    return {
+      updated: await getOrderById(params.orderId),
+      transitionedToApproved: false,
+    };
+  }
+
+  await db.execute({
+    sql: `UPDATE orders
+          SET mp_payment_id = ?1,
+              mp_status = ?2,
+              last_mp_sync_at = ?3,
+              updated_at = ?3,
+              payload_json = ?4
+          WHERE id = ?5 AND status = 'pending'`,
+    args: [
+      nextOrder.mpPaymentId ?? "",
+      params.mpStatus,
+      nowIso,
+      JSON.stringify(nextOrder),
+      params.orderId,
+    ],
+  });
+
+  return {
+    updated: await getOrderById(params.orderId),
+    transitionedToApproved: false,
+  };
+}
+
+export async function recordPaymentEvent(event: {
+  id: string;
+  mpPaymentId: string;
+  eventType: string;
+  requestId?: string;
+  payloadHash?: string;
+}): Promise<boolean> {
+  await ensureDatabaseSchema();
+  const db = getDb();
+  const res = await db.execute({
+    sql: `INSERT OR IGNORE INTO payment_events
+          (id, mp_payment_id, event_type, request_id, payload_hash, received_at)
+          VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
+    args: [
+      event.id,
+      event.mpPaymentId,
+      event.eventType,
+      event.requestId ?? "",
+      event.payloadHash ?? "",
+      new Date().toISOString(),
+    ],
+  });
+  return Number(res.rowsAffected || 0) > 0;
+}
+
 export async function listOrders(limit = 150): Promise<Order[]> {
+  await ensureDatabaseSchema();
   const safeLimit = Math.max(1, Math.min(300, limit));
+  const db = getDb();
 
-  const d1 = getCloudflareD1();
-  if (d1) {
-    try {
-      const res = await d1
-        .prepare(
-          "SELECT payload_json FROM orders ORDER BY created_at DESC LIMIT ?1"
-        )
-        .bind(safeLimit)
-        .all<{ payload_json?: string }>();
-      const parsed: Order[] = [];
-      for (const row of res.results ?? []) {
-        if (!row.payload_json) continue;
-        try {
-          parsed.push(JSON.parse(row.payload_json) as Order);
-        } catch {
-          // Ignora registro inválido
-        }
-      }
-      return parsed;
-    } catch {
-      // Continua para fallback
-    }
+  const res = await db.execute({
+    sql: `SELECT payload_json, status, fulfillment_status, tracking_code,
+                 total_cents, mp_payment_id, mp_status, paid_at, last_mp_sync_at
+          FROM orders ORDER BY created_at DESC LIMIT ?1`,
+    args: [safeLimit],
+  });
+
+  const parsed: Order[] = [];
+  for (const row of res.rows) {
+    const hydrated = hydrateOrderRow(row as Record<string, unknown>);
+    if (hydrated) parsed.push(hydrated);
   }
-
-  if (getRedisConfig()) {
-    const idsRes = await redisFetch<{ result?: string[] }>(
-      `/zrevrange/${encodeURIComponent(ORDERS_INDEX_KEY)}/0/${safeLimit - 1}`,
-      "GET"
-    );
-    const ids = Array.isArray(idsRes?.result) ? idsRes.result : [];
-    if (ids.length > 0) {
-      const mgetRes = await redisFetch<{ result?: (string | null)[] }>(
-        "/mget",
-        "POST",
-        ids.map((id) => `${ORDER_KEY_PREFIX}${id}`)
-      );
-      const parsed: Order[] = [];
-      for (const raw of mgetRes?.result ?? []) {
-        if (!raw) continue;
-        try {
-          parsed.push(JSON.parse(raw) as Order);
-        } catch {
-          // Ignora registro corrompido
-        }
-      }
-      if (parsed.length > 0) {
-        return parsed;
-      }
-    }
-  }
-
-  const ordersFile = ensureDataFile();
-  if (ordersFile) {
-    return readAllOrdersFromDisk()
-      .slice()
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .slice(0, safeLimit);
-  }
-
-  return Array.from(memoryFallback.values())
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, safeLimit);
+  return parsed;
 }
 
 export async function clearOrders(
   scope: "demo" | "all" = "demo"
 ): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDb();
+
   if (scope === "all") {
-    memoryFallback.clear();
-  } else {
-    for (const [id, ord] of memoryFallback.entries()) {
-      if (ord.mode !== "mercadopago") {
-        memoryFallback.delete(id);
-      }
-    }
+    await db.execute({ sql: "DELETE FROM orders" });
+    return;
   }
 
-  const d1 = getCloudflareD1();
-  if (d1) {
-    try {
-      if (scope === "all") {
-        await d1.prepare("DELETE FROM orders").run();
-      } else {
-        await d1
-          .prepare("DELETE FROM orders WHERE payload_json LIKE ?1")
-          .bind('%"mode":"demo"%')
-          .run();
-      }
-    } catch {
-      // Continua para limpeza local
-    }
-  }
-
-  const ordersFile = ensureDataFile();
-  if (ordersFile) {
-    try {
-      const diskOrders = readAllOrdersFromDisk();
-      const remaining =
-        scope === "all"
-          ? []
-          : diskOrders.filter((o) => o.mode === "mercadopago");
-      fs.writeFileSync(
-        /*turbopackIgnore: true*/ ordersFile,
-        JSON.stringify(remaining, null, 2),
-        "utf8"
-      );
-    } catch {
-      // Fallback em memória já atualizado
-    }
-  }
+  await db.execute({
+    sql: "DELETE FROM orders WHERE payload_json LIKE ?1",
+    args: ['%"mode":"demo"%'],
+  });
 }

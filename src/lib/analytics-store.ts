@@ -1,7 +1,5 @@
-import fs from "node:fs";
-import path from "node:path";
 import { CATEGORIES, PRODUCTS } from "@/data/products";
-import { getCloudflareD1 } from "@/lib/cloudflare-d1";
+import { ensureDatabaseSchema, getDb } from "@/lib/db";
 import type {
   AnalyticsDashboardResponse,
   AnalyticsEventRecord,
@@ -12,9 +10,6 @@ import type {
   TimelineBucket,
 } from "@/types/analytics";
 import type { Order } from "@/types/store";
-
-const memoryEvents: AnalyticsEventRecord[] = [];
-const MAX_MEMORY_EVENTS = 8000;
 
 const CLICK_EVENT_TYPES = new Set<AnalyticsEventType>([
   "category_filter",
@@ -38,49 +33,6 @@ const PRODUCT_CLICK_TYPES = new Set<AnalyticsEventType>([
   "add_to_cart",
 ]);
 
-function getAnalyticsFilePath(): { dataDir: string; file: string } | null {
-  try {
-    const cwd = typeof process.cwd === "function" ? process.cwd() : "";
-    if (!cwd) return null;
-    const dataDir = path.join(cwd, "data");
-    return { dataDir, file: path.join(dataDir, "analytics.json") };
-  } catch {
-    return null;
-  }
-}
-
-function readLocalEvents(): AnalyticsEventRecord[] {
-  const paths = getAnalyticsFilePath();
-  if (!paths) return [];
-  try {
-    if (!fs.existsSync(/*turbopackIgnore: true*/ paths.file)) {
-      return [];
-    }
-    const raw = fs.readFileSync(/*turbopackIgnore: true*/ paths.file, "utf8");
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as AnalyticsEventRecord[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeLocalEvents(events: AnalyticsEventRecord[]): void {
-  const paths = getAnalyticsFilePath();
-  if (!paths) return;
-  try {
-    if (!fs.existsSync(/*turbopackIgnore: true*/ paths.dataDir)) {
-      fs.mkdirSync(/*turbopackIgnore: true*/ paths.dataDir, { recursive: true });
-    }
-    fs.writeFileSync(
-      /*turbopackIgnore: true*/ paths.file,
-      JSON.stringify(events.slice(0, MAX_MEMORY_EVENTS)),
-      "utf8"
-    );
-  } catch {
-    // Fallback em memória já atualizado
-  }
-}
-
 function getRangeCutoffIso(range: AnalyticsRange): string | null {
   const now = Date.now();
   if (range === "24h") return new Date(now - 24 * 3600 * 1000).toISOString();
@@ -95,6 +47,8 @@ export async function recordAnalyticsEvent(
     createdAt?: string;
   }
 ): Promise<AnalyticsEventRecord> {
+  await ensureDatabaseSchema();
+
   const record: AnalyticsEventRecord = {
     ...partial,
     id:
@@ -103,160 +57,112 @@ export async function recordAnalyticsEvent(
     createdAt: partial.createdAt || new Date().toISOString(),
   };
 
-  memoryEvents.unshift(record);
-  if (memoryEvents.length > MAX_MEMORY_EVENTS) {
-    memoryEvents.length = MAX_MEMORY_EVENTS;
-  }
+  const db = getDb();
+  await db.execute({
+    sql: `INSERT OR IGNORE INTO analytics_events (
+      id, event_type, session_id, visitor_id, path,
+      product_id, product_name, variant_label, category,
+      label, section, value, utm_source, utm_medium, utm_campaign,
+      referrer, device_type, browser, os, city, region, country,
+      meta_json, created_at
+    ) VALUES (
+      ?1, ?2, ?3, ?4, ?5,
+      ?6, ?7, ?8, ?9,
+      ?10, ?11, ?12, ?13, ?14, ?15,
+      ?16, ?17, ?18, ?19, ?20, ?21, ?22,
+      ?23, ?24
+    )`,
+    args: [
+      record.id,
+      record.eventType,
+      record.sessionId,
+      record.visitorId,
+      record.path,
+      record.productId,
+      record.productName,
+      record.variantLabel,
+      record.category,
+      record.label,
+      record.section,
+      record.value,
+      record.utmSource,
+      record.utmMedium,
+      record.utmCampaign,
+      record.referrer,
+      record.deviceType,
+      record.browser,
+      record.os,
+      record.city,
+      record.region,
+      record.country,
+      JSON.stringify(record.meta || {}),
+      record.createdAt,
+    ],
+  });
 
-  const d1 = getCloudflareD1();
-  if (d1) {
-    try {
-      await d1
-        .prepare(
-          `INSERT INTO analytics_events (
-            id, event_type, session_id, visitor_id, path,
-            product_id, product_name, variant_label, category,
-            label, section, value, utm_source, utm_medium, utm_campaign,
-            referrer, device_type, browser, os, city, region, country,
-            meta_json, created_at
-          ) VALUES (
-            ?1, ?2, ?3, ?4, ?5,
-            ?6, ?7, ?8, ?9,
-            ?10, ?11, ?12, ?13, ?14, ?15,
-            ?16, ?17, ?18, ?19, ?20, ?21, ?22,
-            ?23, ?24
-          )`
-        )
-        .bind(
-          record.id,
-          record.eventType,
-          record.sessionId,
-          record.visitorId,
-          record.path,
-          record.productId,
-          record.productName,
-          record.variantLabel,
-          record.category,
-          record.label,
-          record.section,
-          record.value,
-          record.utmSource,
-          record.utmMedium,
-          record.utmCampaign,
-          record.referrer,
-          record.deviceType,
-          record.browser,
-          record.os,
-          record.city,
-          record.region,
-          record.country,
-          JSON.stringify(record.meta || {}),
-          record.createdAt
-        )
-        .run();
-      return record;
-    } catch {
-      // Continua para fallback local em caso de erro transitório
-    }
-  }
-
-  const existing = readLocalEvents();
-  if (!existing.some((e) => e.id === record.id)) {
-    existing.unshift(record);
-    writeLocalEvents(existing.slice(0, MAX_MEMORY_EVENTS));
-  }
   return record;
 }
 
 export async function listAnalyticsEvents(
   range: AnalyticsRange
 ): Promise<AnalyticsEventRecord[]> {
+  await ensureDatabaseSchema();
   const cutoff = getRangeCutoffIso(range);
-  const d1 = getCloudflareD1();
+  const db = getDb();
 
-  if (d1) {
-    try {
-      const stmt = cutoff
-        ? d1
-            .prepare(
-              "SELECT * FROM analytics_events WHERE created_at >= ?1 ORDER BY created_at DESC LIMIT 8000"
-            )
-            .bind(cutoff)
-        : d1
-            .prepare(
-              "SELECT * FROM analytics_events ORDER BY created_at DESC LIMIT 8000"
-            );
-
-      const res = await stmt.all<Record<string, unknown>>();
-      return (res.results ?? []).map((row) => {
-        let meta: Record<string, string | number | boolean> = {};
-        try {
-          meta = JSON.parse(String(row.meta_json || "{}"));
-        } catch {
-          meta = {};
-        }
-        return {
-          id: String(row.id || ""),
-          eventType: String(row.event_type || "page_view") as AnalyticsEventType,
-          sessionId: String(row.session_id || ""),
-          visitorId: String(row.visitor_id || ""),
-          path: String(row.path || "/"),
-          productId: String(row.product_id || ""),
-          productName: String(row.product_name || ""),
-          variantLabel: String(row.variant_label || ""),
-          category: String(row.category || ""),
-          label: String(row.label || ""),
-          section: String(row.section || ""),
-          value: Number(row.value || 0),
-          utmSource: String(row.utm_source || ""),
-          utmMedium: String(row.utm_medium || ""),
-          utmCampaign: String(row.utm_campaign || ""),
-          referrer: String(row.referrer || ""),
-          deviceType: (String(row.device_type || "desktop") as
-            | "mobile"
-            | "tablet"
-            | "desktop"),
-          browser: String(row.browser || "Outro"),
-          os: String(row.os || "Outro"),
-          city: String(row.city || ""),
-          region: String(row.region || ""),
-          country: String(row.country || ""),
-          meta,
-          createdAt: String(row.created_at || new Date().toISOString()),
-        };
+  const res = cutoff
+    ? await db.execute({
+        sql: "SELECT * FROM analytics_events WHERE created_at >= ?1 ORDER BY created_at DESC LIMIT 8000",
+        args: [cutoff],
+      })
+    : await db.execute({
+        sql: "SELECT * FROM analytics_events ORDER BY created_at DESC LIMIT 8000",
       });
-    } catch {
-      // Segue para fallback local
-    }
-  }
 
-  const paths = getAnalyticsFilePath();
-  const hasDiskFile = Boolean(
-    paths && fs.existsSync(/*turbopackIgnore: true*/ paths.file)
-  );
-  const allLocal = readLocalEvents();
-  const source = hasDiskFile
-    ? allLocal
-    : allLocal.length >= memoryEvents.length
-      ? allLocal
-      : memoryEvents;
-  if (!cutoff) return source.slice();
-  return source.filter((e) => e.createdAt >= cutoff);
+  return res.rows.map((row) => {
+    const r = row as Record<string, unknown>;
+    let meta: Record<string, string | number | boolean> = {};
+    try {
+      meta = JSON.parse(String(r.meta_json || "{}"));
+    } catch {
+      meta = {};
+    }
+    return {
+      id: String(r.id || ""),
+      eventType: String(r.event_type || "page_view") as AnalyticsEventType,
+      sessionId: String(r.session_id || ""),
+      visitorId: String(r.visitor_id || ""),
+      path: String(r.path || "/"),
+      productId: String(r.product_id || ""),
+      productName: String(r.product_name || ""),
+      variantLabel: String(r.variant_label || ""),
+      category: String(r.category || ""),
+      label: String(r.label || ""),
+      section: String(r.section || ""),
+      value: Number(r.value || 0),
+      utmSource: String(r.utm_source || ""),
+      utmMedium: String(r.utm_medium || ""),
+      utmCampaign: String(r.utm_campaign || ""),
+      referrer: String(r.referrer || ""),
+      deviceType: (String(r.device_type || "desktop") as
+        | "mobile"
+        | "tablet"
+        | "desktop"),
+      browser: String(r.browser || "Outro"),
+      os: String(r.os || "Outro"),
+      city: String(r.city || ""),
+      region: String(r.region || ""),
+      country: String(r.country || ""),
+      meta,
+      createdAt: String(r.created_at || new Date().toISOString()),
+    };
+  });
 }
 
 export async function clearAnalyticsEvents(): Promise<void> {
-  memoryEvents.length = 0;
-
-  const d1 = getCloudflareD1();
-  if (d1) {
-    try {
-      await d1.prepare("DELETE FROM analytics_events").run();
-    } catch {
-      // Ignora erro transitório
-    }
-  }
-
-  writeLocalEvents([]);
+  await ensureDatabaseSchema();
+  const db = getDb();
+  await db.execute({ sql: "DELETE FROM analytics_events" });
 }
 
 export async function recordPurchaseApproved(

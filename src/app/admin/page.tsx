@@ -43,7 +43,7 @@ import type { FulfillmentStatus, Order } from "@/types/store";
 
 interface AdminMeta {
   paymentMode: "production" | "sandbox" | "demo";
-  storeBackend?: "cloudflare-d1" | "redis-kv" | "local";
+  storeBackend?: "turso" | "sqlite-local";
   persistentStore: boolean;
   isDefaultPassword: boolean;
 }
@@ -78,6 +78,10 @@ const PAYMENT_STATUS_BADGE: Record<
   cancelled: {
     label: "Cancelado",
     cls: "bg-slate-100 text-slate-600 border-slate-200",
+  },
+  refunded: {
+    label: "Reembolsado",
+    cls: "bg-purple-50 text-purple-800 border-purple-200",
   },
 };
 
@@ -518,11 +522,9 @@ export default function AdminDashboardPage() {
 
   const ov = dashboard?.overview;
   const backendLabel =
-    meta?.storeBackend === "cloudflare-d1"
-      ? "Cloudflare D1 Ativo"
-      : meta?.storeBackend === "redis-kv"
-        ? "Redis/KV Ativo"
-        : "Armazenamento Local";
+    meta?.storeBackend === "turso"
+      ? "Turso Ativo"
+      : "SQLite Local (local.db)";
 
   return (
     <div className="min-h-screen bg-[#FAF7F2] text-[#0B2545]">

@@ -4,7 +4,12 @@ CREATE TABLE IF NOT EXISTS orders (
   fulfillment_status TEXT NOT NULL DEFAULT 'aguardando',
   tracking_code TEXT NOT NULL DEFAULT '',
   total REAL NOT NULL DEFAULT 0,
+  total_cents INTEGER NOT NULL DEFAULT 0,
   payment_method TEXT NOT NULL,
+  mp_payment_id TEXT NOT NULL DEFAULT '',
+  mp_status TEXT NOT NULL DEFAULT '',
+  paid_at TEXT NOT NULL DEFAULT '',
+  last_mp_sync_at TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   payload_json TEXT NOT NULL
@@ -12,6 +17,7 @@ CREATE TABLE IF NOT EXISTS orders (
 
 CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
+CREATE INDEX IF NOT EXISTS idx_orders_mp_payment_id ON orders(mp_payment_id);
 
 CREATE TABLE IF NOT EXISTS analytics_events (
   id TEXT PRIMARY KEY,
@@ -44,3 +50,14 @@ CREATE INDEX IF NOT EXISTS idx_analytics_created_at ON analytics_events(created_
 CREATE INDEX IF NOT EXISTS idx_analytics_event_type ON analytics_events(event_type);
 CREATE INDEX IF NOT EXISTS idx_analytics_product_id ON analytics_events(product_id);
 CREATE INDEX IF NOT EXISTS idx_analytics_session_id ON analytics_events(session_id);
+
+CREATE TABLE IF NOT EXISTS payment_events (
+  id TEXT PRIMARY KEY,
+  mp_payment_id TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  request_id TEXT NOT NULL DEFAULT '',
+  payload_hash TEXT NOT NULL DEFAULT '',
+  received_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_payment_events_mp_id ON payment_events(mp_payment_id);
