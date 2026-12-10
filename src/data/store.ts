@@ -6,7 +6,7 @@ export const STORE_CONFIG = {
   cnpj: "48.392.104/0001-72",
   slogan: "Aproveite o verão com mais conforto, praticidade e diversão!",
   supportEmail: "atendimento@solisverao.com.br",
-  whatsappNumber: process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "5511999999999",
+  whatsappNumber: "5511999999999",
   freeShippingThreshold: 199,
   pixDiscountRate: 0.05,
   maxInterestFreeInstallments: 6,

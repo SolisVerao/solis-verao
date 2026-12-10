@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { recordPurchaseApproved } from "@/lib/analytics-store";
+import { getMpWebhookSecret } from "@/lib/env";
 import { getRequestGeo } from "@/lib/geo";
 import {
   getMercadoPagoPayment,
@@ -15,7 +16,7 @@ function verifyWebhookSignature(
   request: Request,
   dataId: string | null
 ): boolean {
-  const secret = process.env.MERCADOPAGO_WEBHOOK_SECRET?.trim();
+  const secret = getMpWebhookSecret();
   if (!secret || !dataId) return true;
 
   const xSignature = request.headers.get("x-signature");

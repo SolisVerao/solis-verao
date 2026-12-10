@@ -1,5 +1,7 @@
 import { createClient, type Client } from "@libsql/client";
+import { getTursoConfig, isTursoConfigured } from "@/lib/env";
 
+export { isTursoConfigured };
 export type DbBackend = "turso" | "sqlite-local";
 
 const SCHEMA_STATEMENTS = [
@@ -74,52 +76,12 @@ let cachedClient: Client | null = null;
 let cachedConfigKey = "";
 let schemaReadyPromise: Promise<void> | null = null;
 
-function resolveDbConfig(): {
-  url: string;
-  authToken?: string;
-  isRemote: boolean;
-} {
-  const rawUrl = process.env.TURSO_DATABASE_URL?.trim() || "";
-  const authToken = process.env.TURSO_AUTH_TOKEN?.trim() || "";
-
-  if (rawUrl) {
-    const isFile = rawUrl.startsWith("file:");
-    if (!isFile && !authToken && process.env.NODE_ENV === "production") {
-      throw new Error(
-        "Variável TURSO_AUTH_TOKEN é obrigatória em produção quando TURSO_DATABASE_URL é remoto."
-      );
-    }
-    return {
-      url: rawUrl,
-      authToken: authToken || undefined,
-      isRemote: !isFile,
-    };
-  }
-
-  if (process.env.NODE_ENV === "production") {
-    throw new Error(
-      "TURSO_DATABASE_URL e TURSO_AUTH_TOKEN são obrigatórias em produção."
-    );
-  }
-
-  return {
-    url: "file:local.db",
-    authToken: undefined,
-    isRemote: false,
-  };
-}
-
-export function isTursoConfigured(): boolean {
-  const rawUrl = process.env.TURSO_DATABASE_URL?.trim() || "";
-  return Boolean(rawUrl && !rawUrl.startsWith("file:"));
-}
-
 export function getDbBackend(): DbBackend {
   return isTursoConfigured() ? "turso" : "sqlite-local";
 }
 
 export function getDb(): Client {
-  const cfg = resolveDbConfig();
+  const cfg = getTursoConfig();
   const key = `${cfg.url}|${cfg.authToken ?? ""}`;
   if (!cachedClient || cachedConfigKey !== key) {
     cachedClient = createClient({

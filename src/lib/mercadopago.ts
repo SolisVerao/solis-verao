@@ -1,37 +1,29 @@
+import {
+  getMpAccessToken,
+  getSiteUrl,
+  requireMpAccessToken,
+} from "@/lib/env";
 import { isValidCPF, onlyDigits } from "@/lib/format";
 import type { Order, OrderStatus } from "@/types/store";
 
 const MP_API_BASE = "https://api.mercadopago.com";
 
 export function isMercadoPagoConfigured(): boolean {
-  return Boolean(process.env.MERCADOPAGO_ACCESS_TOKEN?.trim());
+  return Boolean(getMpAccessToken());
 }
 
 export function getMercadoPagoMode(): "production" | "sandbox" | "demo" {
-  const token = process.env.MERCADOPAGO_ACCESS_TOKEN?.trim() || "";
+  const token = getMpAccessToken();
   if (!token) return "demo";
   return token.startsWith("TEST-") ? "sandbox" : "production";
 }
 
 function getAccessToken(): string {
-  const token = process.env.MERCADOPAGO_ACCESS_TOKEN?.trim();
-  if (!token) {
-    throw new Error("MERCADOPAGO_ACCESS_TOKEN não configurado.");
-  }
-  return token;
+  return requireMpAccessToken();
 }
 
 export function getAppBaseUrl(): string {
-  const explicit = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "");
-  if (explicit) return explicit;
-
-  const vercelProd = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
-  if (vercelProd) return `https://${vercelProd.replace(/^https?:\/\//, "")}`;
-
-  const vercelPreview = process.env.VERCEL_URL?.trim();
-  if (vercelPreview) return `https://${vercelPreview.replace(/^https?:\/\//, "")}`;
-
-  return "http://localhost:3000";
+  return getSiteUrl();
 }
 
 export function mapMercadoPagoStatus(mpStatus?: string): OrderStatus {

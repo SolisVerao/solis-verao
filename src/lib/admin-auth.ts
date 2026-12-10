@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { getAdminPassword } from "@/lib/env";
 import { isMercadoPagoConfigured } from "@/lib/mercadopago";
 
 function sha256(value: string): Buffer {
@@ -10,7 +11,7 @@ export function verifyAdminPassword(providedPassword: string | null): {
   reason?: string;
   isDefaultPassword: boolean;
 } {
-  const configured = process.env.ADMIN_PASSWORD?.trim();
+  const configured = getAdminPassword();
   const mpConfigured = isMercadoPagoConfigured();
 
   if (!configured && mpConfigured) {
