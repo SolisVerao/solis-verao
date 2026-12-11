@@ -42,10 +42,22 @@ import type {
 import type { FulfillmentStatus, Order } from "@/types/store";
 
 interface AdminMeta {
-  paymentMode: "production" | "sandbox" | "demo";
+  paymentMode: "misticpay" | "production" | "sandbox" | "demo";
   storeBackend?: "netlify-blobs" | "local-json";
   persistentStore: boolean;
   isDefaultPassword: boolean;
+}
+
+async function parseJsonSafe(
+  res: Response
+): Promise<Record<string, unknown> | null> {
+  const raw = await res.text().catch(() => "");
+  if (!raw || !raw.trim()) return null;
+  try {
+    return JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
 }
 
 type AdminTab = "overview" | "products" | "traffic" | "realtime" | "orders";
@@ -233,23 +245,38 @@ export default function AdminDashboardPage() {
           }),
         ]);
 
-        const analyticsData = await analyticsRes.json();
-        const ordersData = await ordersRes.json();
+        const [analyticsData, ordersData] = await Promise.all([
+          parseJsonSafe(analyticsRes),
+          parseJsonSafe(ordersRes),
+        ]);
 
-        if (!analyticsRes.ok || !ordersRes.ok) {
+        if (!analyticsRes.ok || !ordersRes.ok || !analyticsData || !ordersData) {
           if (analyticsRes.status === 401 || ordersRes.status === 401) {
             setActivePassword(null);
             try {
               window.sessionStorage.removeItem(SESSION_KEY);
             } catch {}
           }
+          const badStatus = !analyticsRes.ok
+            ? analyticsRes.status
+            : !ordersRes.ok
+              ? ordersRes.status
+              : 500;
           throw new Error(
-            analyticsData?.error || ordersData?.error || "Falha ao autenticar."
+            (typeof analyticsData?.error === "string" && analyticsData.error) ||
+              (typeof ordersData?.error === "string" && ordersData.error) ||
+              `Erro HTTP ${badStatus} ao carregar o painel (verifique se o deploy mais recente já foi enviado).`
           );
         }
 
-        setDashboard(analyticsData.dashboard ?? null);
-        setMeta(analyticsData.meta ?? ordersData.meta ?? null);
+        setDashboard(
+          (analyticsData.dashboard as AnalyticsDashboardResponse | undefined) ??
+            null
+        );
+        setMeta(
+          ((analyticsData.meta ?? ordersData.meta) as AdminMeta | undefined) ??
+            null
+        );
         const fetchedOrders: Order[] = Array.isArray(ordersData.orders)
           ? ordersData.orders
           : [];
@@ -378,13 +405,18 @@ export default function AdminDashboardPage() {
         },
         body: JSON.stringify(draft),
       });
-      const data = await res.json();
+      const data = await parseJsonSafe(res);
       if (!res.ok) {
-        throw new Error(data?.error || "Erro ao atualizar pedido.");
+        throw new Error(
+          (typeof data?.error === "string" && data.error) ||
+            "Erro ao atualizar pedido."
+        );
       }
-      setOrders((prev) =>
-        prev.map((o) => (o.id === orderId ? data.order : o))
-      );
+      if (data?.order) {
+        setOrders((prev) =>
+          prev.map((o) => (o.id === orderId ? (data.order as Order) : o))
+        );
+      }
       setSavedId(orderId);
       setTimeout(() => setSavedId(null), 2000);
     } catch (err) {
@@ -421,8 +453,8 @@ export default function AdminDashboardPage() {
   }, [dashboard, eventGroupFilter]);
 
   const orderStats = useMemo(() => {
-    const realOrders = orders.filter((o) => o.mode === "mercadopago");
-    const demoOrders = orders.filter((o) => o.mode !== "mercadopago");
+    const realOrders = orders.filter((o) => o.mode !== "demo");
+    const demoOrders = orders.filter((o) => o.mode === "demo");
     const approved = realOrders.filter((o) => o.status === "approved");
     const pending = realOrders.filter((o) => o.status === "pending");
     const revenue = approved.reduce((sum, o) => sum + o.pricing.total, 0);
@@ -437,9 +469,9 @@ export default function AdminDashboardPage() {
 
   const filteredOrders = useMemo(() => {
     if (orderFilter === "demo") {
-      return orders.filter((o) => o.mode !== "mercadopago");
+      return orders.filter((o) => o.mode === "demo");
     }
-    const realOrders = orders.filter((o) => o.mode === "mercadopago");
+    const realOrders = orders.filter((o) => o.mode !== "demo");
     return realOrders.filter((o) => {
       if (orderFilter === "approved") return o.status === "approved";
       if (orderFilter === "pending") return o.status === "pending";
@@ -491,9 +523,8 @@ export default function AdminDashboardPage() {
                 autoFocus
               />
               <p className="text-[11px] text-[#64748B] mt-1.5">
-                Enquanto <code className="font-semibold">ADMIN_PASSWORD</code>{" "}
-                não estiver configurada na Netlify (modo demonstração), a senha
-                padrão é{" "}
+                Se <code className="font-semibold">ADMIN_PASSWORD</code> não
+                estiver configurada no ambiente, a senha padrão é{" "}
                 <code className="bg-[#FAF7F2] px-1.5 py-0.5 rounded font-bold text-[#0B2545]">
                   solis2026
                 </code>
@@ -549,6 +580,7 @@ export default function AdminDashboardPage() {
               <div className="hidden xl:flex items-center gap-1.5 text-[11px] font-semibold">
                 <span
                   className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border ${
+                    meta.paymentMode === "misticpay" ||
                     meta.paymentMode === "production"
                       ? "bg-[#DCFCE7] text-[#15803D] border-[#BBF7D0]"
                       : meta.paymentMode === "sandbox"
@@ -557,11 +589,13 @@ export default function AdminDashboardPage() {
                   }`}
                 >
                   <ShieldCheck className="w-3 h-3" />
-                  {meta.paymentMode === "production"
-                    ? "MP Produção"
-                    : meta.paymentMode === "sandbox"
-                      ? "MP Sandbox"
-                      : "Modo Demo"}
+                  {meta.paymentMode === "misticpay"
+                    ? "MisticPay Pix"
+                    : meta.paymentMode === "production"
+                      ? "MP Produção"
+                      : meta.paymentMode === "sandbox"
+                        ? "MP Sandbox"
+                        : "Modo Demo"}
                 </span>
                 <span
                   className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border ${
@@ -1455,7 +1489,7 @@ export default function AdminDashboardPage() {
                               ? `Cartão ${order.pricing.installments}x`
                               : order.paymentMethod}
                           </span>
-                          {order.mode !== "mercadopago" && (
+                          {order.mode === "demo" && (
                             <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
                               TESTE / DEMO (fora do faturamento)
                             </span>

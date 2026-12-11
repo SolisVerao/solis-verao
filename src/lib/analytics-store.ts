@@ -1,4 +1,5 @@
 import { CATEGORIES, PRODUCTS } from "@/data/products";
+import { isRealOrderMode } from "@/lib/payment-gateway";
 import { mapWithConcurrency, openStore } from "@/lib/storage";
 import type {
   AnalyticsDashboardResponse,
@@ -184,7 +185,7 @@ export async function recordPurchaseApproved(
   order: Order,
   geo?: { city: string; region: string; country: string }
 ): Promise<void> {
-  if (order.mode !== "mercadopago") {
+  if (!isRealOrderMode(order.mode)) {
     return;
   }
 
@@ -277,8 +278,8 @@ export function buildAnalyticsDashboard(
     ? orders.filter((o) => o.createdAt >= cutoff)
     : orders;
 
-  const realOrders = filteredOrders.filter((o) => o.mode === "mercadopago");
-  const demoOrders = filteredOrders.filter((o) => o.mode !== "mercadopago");
+  const realOrders = filteredOrders.filter((o) => isRealOrderMode(o.mode));
+  const demoOrders = filteredOrders.filter((o) => !isRealOrderMode(o.mode));
   const approvedOrders = realOrders.filter((o) => o.status === "approved");
   const pendingOrders = realOrders.filter((o) => o.status === "pending");
   const realApprovedOrderIds = new Set(approvedOrders.map((o) => o.id));

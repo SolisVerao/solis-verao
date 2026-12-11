@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { isMercadoPagoConfigured } from "@/lib/mercadopago";
 import { getOrderById, updateOrder } from "@/lib/order-store";
+import { isLivePaymentConfigured } from "@/lib/payment-gateway";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,9 +9,9 @@ export async function POST(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  if (isMercadoPagoConfigured()) {
+  if (isLivePaymentConfigured()) {
     return NextResponse.json(
-      { error: "Aprovação simulada desativada quando Mercado Pago está ativo." },
+      { error: "Aprovação simulada desativada quando um gateway real está ativo." },
       { status: 403 }
     );
   }

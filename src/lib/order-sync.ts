@@ -1,4 +1,5 @@
 import { recordPurchaseApproved } from "@/lib/analytics-store";
+import { isMisticPayConfigured } from "@/lib/env";
 import type { RequestGeo } from "@/lib/geo";
 import {
   getMercadoPagoPayment,
@@ -6,6 +7,7 @@ import {
   searchMercadoPagoPaymentsByReference,
   type MercadoPagoPaymentInfo,
 } from "@/lib/mercadopago";
+import { checkMisticPayTransaction } from "@/lib/misticpay";
 import {
   applyPaymentStatusUpdate,
   getOrderById,
@@ -20,7 +22,7 @@ export interface PublicOrderStatus {
   id: string;
   status: OrderStatus;
   mpStatus?: string;
-  mode: "mercadopago" | "demo";
+  mode: "misticpay" | "mercadopago" | "demo";
   paymentMethod: Order["paymentMethod"];
   paidAt?: string;
   createdAt: string;
@@ -113,11 +115,69 @@ export async function syncOrderWithMercadoPago(
   const order = await getOrderById(orderId);
   if (!order) return null;
 
-  if (
-    order.mode !== "mercadopago" ||
-    order.status !== "pending" ||
-    !isMercadoPagoConfigured()
-  ) {
+  if (order.mode === "demo" || order.status !== "pending") {
+    return order;
+  }
+
+  if (order.mode === "misticpay") {
+    if (!isMisticPayConfigured()) return order;
+
+    const now = Date.now();
+    const lastInMemory = recentSyncTimestamps.get(orderId) ?? 0;
+    const lastInDb = order.lastMpSyncAt
+      ? Date.parse(order.lastMpSyncAt) || 0
+      : 0;
+    const lastSyncMs = Math.max(lastInMemory, lastInDb);
+
+    if (now - lastSyncMs < SYNC_COOLDOWN_MS) {
+      return order;
+    }
+
+    recentSyncTimestamps.set(orderId, now);
+    await touchOrderMpSync(orderId, new Date(now).toISOString()).catch(
+      () => undefined
+    );
+
+    try {
+      const txId = order.mpPaymentId || order.paymentData?.mpPaymentId || order.id;
+      const misticTx = await checkMisticPayTransaction(txId);
+      if (!misticTx) return order;
+
+      if (
+        misticTx.status === "approved" &&
+        misticTx.amountCents > 0 &&
+        misticTx.amountCents !== getExpectedOrderTotalCents(order)
+      ) {
+        console.warn("[OrderSync MisticPay] Valor diverge do total do pedido.", {
+          orderId: order.id,
+          expectedCents: getExpectedOrderTotalCents(order),
+          paidCents: misticTx.amountCents,
+        });
+        return order;
+      }
+
+      const { updated, transitionedToApproved } = await applyPaymentStatusUpdate({
+        orderId: order.id,
+        nextStatus: misticTx.status,
+        mpPaymentId: misticTx.id,
+        mpStatus: misticTx.rawStatus,
+      });
+
+      if (updated && transitionedToApproved) {
+        await recordPurchaseApproved(updated, geo);
+      }
+
+      return updated ?? order;
+    } catch (err) {
+      console.warn(
+        "[OrderSync MisticPay] Falha pontual ao consultar transação:",
+        err instanceof Error ? err.message : String(err)
+      );
+      return order;
+    }
+  }
+
+  if (!isMercadoPagoConfigured()) {
     return order;
   }
 

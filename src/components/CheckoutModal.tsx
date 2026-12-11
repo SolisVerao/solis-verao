@@ -42,11 +42,12 @@ import type { Order, PaymentMethod, ShippingMethodId } from "@/types/store";
 
 interface CheckoutModalProps {
   isDemoMode: boolean;
+  pixOnly?: boolean;
 }
 
 type CheckoutStep = "details" | "payment" | "success";
 
-export function CheckoutModal({ isDemoMode }: CheckoutModalProps) {
+export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProps) {
   const {
     items,
     isCheckoutOpen,
@@ -757,7 +758,7 @@ export function CheckoutModal({ isDemoMode }: CheckoutModalProps) {
                     </div>
 
                     {/* Abas de Pagamento */}
-                    {!activeOrder && (
+                    {!activeOrder && !pixOnly && (
                       <div className="grid grid-cols-3 gap-2">
                         <button
                           type="button"
@@ -839,6 +840,25 @@ export function CheckoutModal({ isDemoMode }: CheckoutModalProps) {
                       </div>
                     )}
 
+                    {!activeOrder && pixOnly && (
+                      <div className="flex items-center justify-between gap-2 p-3.5 rounded-xl border border-[#15803D] bg-[#F0FDF4]">
+                        <div className="flex items-center gap-2.5">
+                          <QrCode className="w-5 h-5 text-[#15803D]" />
+                          <div>
+                            <p className="font-bold text-sm text-[#0B2545]">
+                              Pagamento Instantâneo via Pix
+                            </p>
+                            <p className="text-[11px] text-[#166534]">
+                              Aprovação imediata • Liberação prioritária de envio
+                            </p>
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-extrabold text-[#15803D] bg-[#DCFCE7] px-2.5 py-1 rounded-full shrink-0">
+                          5% OFF
+                        </span>
+                      </div>
+                    )}
+
                     {/* PIX SEM PEDIDO GERADO AINDA */}
                     {paymentMethod === "pix" && !activeOrder && (
                       <div className="space-y-4">
@@ -900,7 +920,13 @@ export function CheckoutModal({ isDemoMode }: CheckoutModalProps) {
                         {activeOrder.paymentData.qrCodeBase64 && (
                           <div className="inline-block p-4 bg-white rounded-2xl border-2 border-[#E2E8F0] shadow-sm">
                             <img
-                              src={`data:image/png;base64,${activeOrder.paymentData.qrCodeBase64}`}
+                              src={
+                                activeOrder.paymentData.qrCodeBase64.startsWith(
+                                  "data:"
+                                )
+                                  ? activeOrder.paymentData.qrCodeBase64
+                                  : `data:image/png;base64,${activeOrder.paymentData.qrCodeBase64}`
+                              }
                               alt="QR Code Pix"
                               className="w-52 h-52 mx-auto"
                             />
@@ -952,7 +978,11 @@ export function CheckoutModal({ isDemoMode }: CheckoutModalProps) {
                             className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0E9AA7] hover:underline"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
-                            <span>Abrir QR Code no site do Mercado Pago</span>
+                            <span>
+                              {activeOrder.paymentData.provider === "misticpay"
+                                ? "Abrir QR Code em nova aba"
+                                : "Abrir QR Code no site do Mercado Pago"}
+                            </span>
                           </a>
                         )}
 

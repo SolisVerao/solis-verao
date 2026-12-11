@@ -134,6 +134,7 @@ export interface OrderPricingBreakdown {
 }
 
 export interface OrderPaymentData {
+  provider?: "misticpay" | "mercadopago" | "demo";
   qrCode?: string;
   qrCodeBase64?: string;
   ticketUrl?: string;
@@ -160,7 +161,7 @@ export interface Order {
   status: OrderStatus;
   fulfillmentStatus?: FulfillmentStatus;
   trackingCode?: string;
-  mode: "mercadopago" | "demo";
+  mode: "misticpay" | "mercadopago" | "demo";
   paymentMethod: PaymentMethod;
   totalCents?: number;
   mpPaymentId?: string;

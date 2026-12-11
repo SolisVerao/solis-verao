@@ -8,7 +8,15 @@ import {
   isMercadoPagoConfigured,
   MercadoPagoApiError,
 } from "@/lib/mercadopago";
+import {
+  createMisticPayPixPayment,
+  MisticPayApiError,
+} from "@/lib/misticpay";
 import { generateOrderId, saveOrder } from "@/lib/order-store";
+import {
+  getActivePaymentGateway,
+  isRealOrderMode,
+} from "@/lib/payment-gateway";
 import { generateDemoBoletoLine, generateDemoPixPayment } from "@/lib/pix-demo";
 import { calculateOrderTotals } from "@/lib/pricing";
 import type { Order, OrderPaymentData } from "@/types/store";
@@ -104,18 +112,30 @@ export async function POST(request: Request) {
       cep: input.address.cep,
     });
 
+    const gateway = getActivePaymentGateway();
     const mpConfigured = isMercadoPagoConfigured();
     const orderId = generateOrderId();
     const now = new Date().toISOString();
+
+    const resolvedMode: Order["mode"] =
+      gateway === "misticpay"
+        ? input.paymentMethod === "pix"
+          ? "misticpay"
+          : mpConfigured
+            ? "mercadopago"
+            : "misticpay"
+        : gateway === "mercadopago"
+          ? "mercadopago"
+          : "demo";
 
     const baseOrder: Order = {
       id: orderId,
       status: "pending",
       fulfillmentStatus: "aguardando",
-      mode: mpConfigured ? "mercadopago" : "demo",
+      mode: resolvedMode,
       paymentMethod: input.paymentMethod,
       totalCents: calc.pricing.totalCents,
-      mpStatus: mpConfigured ? "pending" : undefined,
+      mpStatus: resolvedMode !== "demo" ? "pending" : undefined,
       customer: {
         name: input.customer.name,
         email: input.customer.email,
@@ -141,7 +161,33 @@ export async function POST(request: Request) {
 
     let paymentData: OrderPaymentData = {};
 
-    if (mpConfigured) {
+    if (resolvedMode === "misticpay") {
+      if (input.paymentMethod !== "pix") {
+        return NextResponse.json(
+          {
+            error:
+              "No momento o checkout está habilitado exclusivamente via Pix (com 5% OFF e aprovação imediata).",
+          },
+          { status: 400 }
+        );
+      }
+
+      const misticPix = await createMisticPayPixPayment(baseOrder);
+      baseOrder.status = misticPix.status;
+      baseOrder.mpPaymentId = misticPix.transactionId;
+      baseOrder.mpStatus = misticPix.rawStatus;
+      if (misticPix.status === "approved") {
+        baseOrder.paidAt = now;
+      }
+      paymentData = {
+        provider: "misticpay",
+        mpPaymentId: misticPix.transactionId,
+        qrCode: misticPix.qrCode,
+        qrCodeBase64: misticPix.qrCodeBase64,
+        ticketUrl: misticPix.ticketUrl,
+        expiresAt: misticPix.expiresAt,
+      };
+    } else if (resolvedMode === "mercadopago") {
       if (input.paymentMethod === "pix") {
         const mpPix = await createMercadoPagoPixPayment(baseOrder);
         baseOrder.status = mpPix.status;
@@ -151,6 +197,7 @@ export async function POST(request: Request) {
           baseOrder.paidAt = now;
         }
         paymentData = {
+          provider: "mercadopago",
           mpPaymentId: mpPix.mpPaymentId,
           qrCode: mpPix.qrCode,
           qrCodeBase64: mpPix.qrCodeBase64,
@@ -160,6 +207,7 @@ export async function POST(request: Request) {
       } else {
         const pref = await createMercadoPagoCheckoutPreference(baseOrder);
         paymentData = {
+          provider: "mercadopago",
           mpPreferenceId: pref.mpPreferenceId,
           checkoutUrl: pref.checkoutUrl,
         };
@@ -171,6 +219,7 @@ export async function POST(request: Request) {
           amount: calc.pricing.total,
         });
         paymentData = {
+          provider: "demo",
           qrCode: demoPix.qrCode,
           qrCodeBase64: demoPix.qrCodeBase64,
           expiresAt: demoPix.expiresAt,
@@ -178,11 +227,13 @@ export async function POST(request: Request) {
       } else if (input.paymentMethod === "credit_card") {
         baseOrder.status = "approved";
         paymentData = {
+          provider: "demo",
           cardLast4: input.card?.last4 || "0000",
           cardBrand: input.card?.brand || "Cartão de Crédito",
         };
       } else {
         paymentData = {
+          provider: "demo",
           boletoLine: generateDemoBoletoLine(orderId, calc.pricing.total),
           expiresAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
         };
@@ -192,7 +243,7 @@ export async function POST(request: Request) {
     baseOrder.paymentData = paymentData;
     await saveOrder(baseOrder);
 
-    if (baseOrder.mode === "mercadopago" && baseOrder.status === "approved") {
+    if (isRealOrderMode(baseOrder.mode) && baseOrder.status === "approved") {
       await recordPurchaseApproved(baseOrder, getRequestGeo(request));
     }
 
@@ -202,7 +253,7 @@ export async function POST(request: Request) {
       paymentData,
     });
   } catch (err) {
-    if (err instanceof MercadoPagoApiError) {
+    if (err instanceof MisticPayApiError || err instanceof MercadoPagoApiError) {
       const httpStatus = err.status >= 400 && err.status < 500 ? 400 : 502;
       return NextResponse.json(
         { error: err.safeClientMessage },

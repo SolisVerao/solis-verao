@@ -16,11 +16,14 @@ import { ReviewsSection } from "@/components/ReviewsSection";
 import { ToastContainer } from "@/components/ToastContainer";
 import { TrustStrip } from "@/components/TrustStrip";
 import { isMercadoPagoConfigured } from "@/lib/mercadopago";
+import { getActivePaymentGateway } from "@/lib/payment-gateway";
 
 export const dynamic = "force-dynamic";
 
 export default function HomePage() {
-  const isDemoMode = !isMercadoPagoConfigured();
+  const gateway = getActivePaymentGateway();
+  const isDemoMode = gateway === "demo";
+  const pixOnly = gateway === "misticpay" && !isMercadoPagoConfigured();
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -41,7 +44,7 @@ export default function HomePage() {
       {/* Overlays e Fluxos de Conversão */}
       <AnalyticsTracker />
       <CartDrawer />
-      <CheckoutModal isDemoMode={isDemoMode} />
+      <CheckoutModal isDemoMode={isDemoMode} pixOnly={pixOnly} />
       <ProductQuickViewModal />
       <MobileStickyBar />
       <ToastContainer />
