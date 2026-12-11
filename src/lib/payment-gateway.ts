@@ -1,28 +1,20 @@
 import { isMisticPayConfigured } from "@/lib/env";
-import {
-  getMercadoPagoMode,
-  isMercadoPagoConfigured,
-} from "@/lib/mercadopago";
-import type { Order } from "@/types/store";
 
-export type PaymentGatewayMode = "misticpay" | "mercadopago" | "demo";
-export type AdminPaymentMode = "misticpay" | "production" | "sandbox" | "demo";
+export type PaymentGatewayMode = "misticpay" | "unconfigured";
+export type AdminPaymentMode = "misticpay" | "unconfigured";
 
 export function getActivePaymentGateway(): PaymentGatewayMode {
-  if (isMisticPayConfigured()) return "misticpay";
-  if (isMercadoPagoConfigured()) return "mercadopago";
-  return "demo";
+  return isMisticPayConfigured() ? "misticpay" : "unconfigured";
 }
 
 export function isLivePaymentConfigured(): boolean {
-  return getActivePaymentGateway() !== "demo";
+  return isMisticPayConfigured();
 }
 
-export function isRealOrderMode(mode: Order["mode"]): boolean {
-  return mode === "misticpay" || mode === "mercadopago";
+export function isRealOrderMode(mode: string): boolean {
+  return mode === "misticpay";
 }
 
 export function getAdminPaymentMode(): AdminPaymentMode {
-  if (isMisticPayConfigured()) return "misticpay";
-  return getMercadoPagoMode();
+  return isMisticPayConfigured() ? "misticpay" : "unconfigured";
 }

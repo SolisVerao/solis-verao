@@ -80,10 +80,10 @@ export function Footer() {
                 Pix (5% OFF)
               </span>
               <span className="bg-white/10 border border-white/15 px-3 py-1.5 rounded-lg">
-                Cartão até 12x
+                Aprovação na Hora
               </span>
               <span className="bg-white/10 border border-white/15 px-3 py-1.5 rounded-lg">
-                Boleto Bancário
+                Pagamento Seguro
               </span>
             </div>
           </div>

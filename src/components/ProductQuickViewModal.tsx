@@ -330,8 +330,7 @@ export function ProductQuickViewModal() {
             <div className="flex items-center gap-2 text-xs text-[#64748B]">
               <ShieldCheck className="w-4 h-4 text-[#15803D]" />
               <span>
-                Pagamento 100% seguro: Pix (5% OFF), Cartão em até 6x sem juros
-                ou Boleto.
+                Pagamento 100% seguro via Pix com 5% OFF e aprovação imediata.
               </span>
             </div>
           </div>

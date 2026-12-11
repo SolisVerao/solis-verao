@@ -15,16 +15,7 @@ export interface PricingCalculationInput {
   couponCode?: string | null;
   shippingMethodId?: ShippingMethodId;
   paymentMethod?: PaymentMethod;
-  installments?: number;
   cep?: string;
-}
-
-export interface InstallmentOption {
-  count: number;
-  installmentValue: number;
-  totalWithInterest: number;
-  totalWithInterestCents: number;
-  interestFree: boolean;
 }
 
 export interface PricingCalculationResult {
@@ -34,7 +25,6 @@ export interface PricingCalculationResult {
   couponError: string | null;
   qualifiesForFreeShipping: boolean;
   amountToFreeShipping: number;
-  installmentOptions: InstallmentOption[];
   pricing: OrderPricingBreakdown;
 }
 
@@ -138,41 +128,6 @@ export function resolveCartItems(items: CartItem[]): ResolvedCartItem[] {
   });
 }
 
-export function buildInstallmentOptions(
-  baseTotalCentsInput: number
-): InstallmentOption[] {
-  const safeBaseCents = Math.max(0, Math.round(baseTotalCentsInput));
-  const options: InstallmentOption[] = [];
-
-  for (let count = 1; count <= STORE_CONFIG.maxInstallments; count++) {
-    if (count <= STORE_CONFIG.maxInterestFreeInstallments) {
-      const installmentValueCents = Math.round(safeBaseCents / count);
-      options.push({
-        count,
-        installmentValue: fromCents(installmentValueCents),
-        totalWithInterest: fromCents(safeBaseCents),
-        totalWithInterestCents: safeBaseCents,
-        interestFree: true,
-      });
-    } else {
-      const rate = STORE_CONFIG.monthlyInterestRate;
-      const factor =
-        (rate * Math.pow(1 + rate, count)) / (Math.pow(1 + rate, count) - 1);
-      const installmentValueCents = Math.round(safeBaseCents * factor);
-      const totalWithInterestCents = installmentValueCents * count;
-      options.push({
-        count,
-        installmentValue: fromCents(installmentValueCents),
-        totalWithInterest: fromCents(totalWithInterestCents),
-        totalWithInterestCents,
-        interestFree: false,
-      });
-    }
-  }
-
-  return options;
-}
-
 export function calculateOrderTotals(
   input: PricingCalculationInput
 ): PricingCalculationResult {
@@ -221,41 +176,14 @@ export function calculateOrderTotals(
     shippingOptions[0];
   const shippingCostCents = toCents(chosenShipping.price);
 
-  const paymentMethod: PaymentMethod = input.paymentMethod ?? "pix";
-  const pixDiscountCents =
-    paymentMethod === "pix"
-      ? Math.round(subtotalAfterCouponCents * STORE_CONFIG.pixDiscountRate)
-      : 0;
+  const pixDiscountCents = Math.round(
+    subtotalAfterCouponCents * STORE_CONFIG.pixDiscountRate
+  );
 
-  const baseTotalCents = Math.max(
+  const finalTotalCents = Math.max(
     100,
     subtotalAfterCouponCents - pixDiscountCents + shippingCostCents
   );
-
-  const installmentOptions = buildInstallmentOptions(baseTotalCents);
-  const requestedInstallments =
-    paymentMethod === "credit_card"
-      ? Math.max(
-          1,
-          Math.min(
-            STORE_CONFIG.maxInstallments,
-            Math.floor(input.installments ?? 1)
-          )
-        )
-      : 1;
-
-  const selectedInstallment =
-    installmentOptions.find((opt) => opt.count === requestedInstallments) ??
-    installmentOptions[0];
-
-  const finalTotalCents =
-    paymentMethod === "credit_card"
-      ? selectedInstallment.totalWithInterestCents
-      : baseTotalCents;
-  const cardInterestCents =
-    paymentMethod === "credit_card"
-      ? Math.max(0, finalTotalCents - baseTotalCents)
-      : 0;
 
   const catalogSavingsCents = Math.max(
     0,
@@ -271,6 +199,8 @@ export function calculateOrderTotals(
     ? 0
     : Math.max(0, freeThresholdCents - subtotalAfterCouponCents);
 
+  const totalReais = fromCents(finalTotalCents);
+
   return {
     resolvedItems,
     shippingOptions,
@@ -278,7 +208,6 @@ export function calculateOrderTotals(
     couponError,
     qualifiesForFreeShipping,
     amountToFreeShipping: fromCents(amountToFreeShippingCents),
-    installmentOptions,
     pricing: {
       subtotal: fromCents(subtotalCents),
       compareAtSubtotal: fromCents(compareAtSubtotalCents),
@@ -289,10 +218,10 @@ export function calculateOrderTotals(
       shippingEta: chosenShipping.eta,
       shippingCost: fromCents(shippingCostCents),
       pixDiscount: fromCents(pixDiscountCents),
-      cardInterest: fromCents(cardInterestCents),
-      installments: selectedInstallment.count,
-      installmentValue: selectedInstallment.installmentValue,
-      total: fromCents(finalTotalCents),
+      cardInterest: 0,
+      installments: 1,
+      installmentValue: totalReais,
+      total: totalReais,
       totalCents: finalTotalCents,
       totalSavings: fromCents(totalSavingsCents),
     },

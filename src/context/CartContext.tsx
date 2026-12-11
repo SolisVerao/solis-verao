@@ -175,7 +175,6 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         couponCode,
         shippingMethodId,
         paymentMethod: "pix",
-        installments: 1,
       });
     } catch {
       return null;

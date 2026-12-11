@@ -1,4 +1,4 @@
-import { CreditCard, QrCode, RotateCcw, Truck } from "lucide-react";
+import { QrCode, RotateCcw, Truck, Zap } from "lucide-react";
 
 const TRUST_ITEMS = [
   {
@@ -8,9 +8,9 @@ const TRUST_ITEMS = [
     tone: "text-[#15803D] bg-[#DCFCE7]",
   },
   {
-    icon: CreditCard,
-    title: "Até 6x sem juros",
-    subtitle: "Ou até 12x no cartão",
+    icon: Zap,
+    title: "Envio Imediato",
+    subtitle: "Despacho prioritário",
     tone: "text-[#0284C7] bg-[#E0F2FE]",
   },
   {

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getRequestGeo } from "@/lib/geo";
 import {
-  syncOrderWithMercadoPago,
+  syncOrderWithMisticPay,
   toPublicOrderStatus,
 } from "@/lib/order-sync";
 
@@ -13,7 +13,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const order = await syncOrderWithMercadoPago(id, getRequestGeo(request));
+  const order = await syncOrderWithMisticPay(id, getRequestGeo(request));
 
   if (!order) {
     return NextResponse.json(

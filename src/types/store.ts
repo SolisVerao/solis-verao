@@ -80,7 +80,7 @@ export interface ShippingOption {
   price: number;
 }
 
-export type PaymentMethod = "pix" | "credit_card" | "boleto";
+export type PaymentMethod = "pix";
 
 export type OrderStatus =
   | "pending"
@@ -134,16 +134,11 @@ export interface OrderPricingBreakdown {
 }
 
 export interface OrderPaymentData {
-  provider?: "misticpay" | "mercadopago" | "demo";
+  provider?: "misticpay";
   qrCode?: string;
   qrCodeBase64?: string;
   ticketUrl?: string;
-  checkoutUrl?: string;
-  boletoLine?: string;
   mpPaymentId?: string;
-  mpPreferenceId?: string;
-  cardLast4?: string;
-  cardBrand?: string;
   expiresAt?: string;
 }
 
@@ -161,7 +156,7 @@ export interface Order {
   status: OrderStatus;
   fulfillmentStatus?: FulfillmentStatus;
   trackingCode?: string;
-  mode: "misticpay" | "mercadopago" | "demo";
+  mode: "misticpay";
   paymentMethod: PaymentMethod;
   totalCents?: number;
   mpPaymentId?: string;

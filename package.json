@@ -6,8 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
-    "test:webhook": "tsx scripts/test-webhook.ts"
+    "lint": "next lint"
   },
   "dependencies": {
     "@netlify/blobs": "^11.1.13",

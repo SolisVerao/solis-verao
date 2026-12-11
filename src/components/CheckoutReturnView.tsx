@@ -11,12 +11,12 @@ import {
 import { STORE_CONFIG } from "@/data/store";
 import { formatBRL } from "@/lib/format";
 import {
-  syncOrderWithMercadoPago,
+  syncOrderWithMisticPay,
   toPublicOrderStatus,
 } from "@/lib/order-sync";
 
 export async function CheckoutReturnView({ orderId }: { orderId: string }) {
-  const syncedOrder = orderId ? await syncOrderWithMercadoPago(orderId) : null;
+  const syncedOrder = orderId ? await syncOrderWithMisticPay(orderId) : null;
   const order = syncedOrder ? toPublicOrderStatus(syncedOrder) : null;
 
   if (!order) {
@@ -163,8 +163,8 @@ export async function CheckoutReturnView({ orderId }: { orderId: string }) {
             </h1>
             <p className="text-sm text-[#475569]">
               O pedido <strong className="text-[#0B2545]">#{order.id}</strong>{" "}
-              foi recusado ou cancelado. Você pode voltar à loja e tentar via Pix
-              (com 5% OFF) ou outro cartão.
+              foi recusado ou cancelado. Você pode voltar à loja e gerar um novo
+              Pix (com 5% OFF).
             </p>
           </div>
           <Link

@@ -5,18 +5,15 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
-  Barcode,
   Check,
   CheckCircle2,
   Copy,
-  CreditCard,
   ExternalLink,
   Loader2,
   Lock,
   MessageCircle,
   QrCode,
   ShieldCheck,
-  Sparkles,
   Tag,
   Truck,
   X,
@@ -27,8 +24,6 @@ import {
   formatBRL,
   formatCEP,
   formatCPF,
-  formatCardExpiry,
-  formatCardNumber,
   formatPhone,
   onlyDigits,
 } from "@/lib/format";
@@ -38,16 +33,27 @@ import {
   trackEvent,
 } from "@/lib/analytics-client";
 import { calculateOrderTotals } from "@/lib/pricing";
-import type { Order, PaymentMethod, ShippingMethodId } from "@/types/store";
+import type { Order, ShippingMethodId } from "@/types/store";
 
 interface CheckoutModalProps {
-  isDemoMode: boolean;
-  pixOnly?: boolean;
+  misticPayConfigured: boolean;
 }
 
 type CheckoutStep = "details" | "payment" | "success";
 
-export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProps) {
+async function parseJsonSafe(
+  res: Response
+): Promise<Record<string, unknown> | null> {
+  const raw = await res.text().catch(() => "");
+  if (!raw || !raw.trim()) return null;
+  try {
+    return JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+export function CheckoutModal({ misticPayConfigured }: CheckoutModalProps) {
   const {
     items,
     isCheckoutOpen,
@@ -62,8 +68,6 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
   } = useCart();
 
   const [step, setStep] = useState<CheckoutStep>("details");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("pix");
-  const [installments, setInstallments] = useState<number>(6);
   const [couponInput, setCouponInput] = useState("");
 
   // Dados do cliente
@@ -82,15 +86,8 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
   const [stateUf, setStateUf] = useState("");
   const [cepLoading, setCepLoading] = useState(false);
 
-  // Cartão (apenas visual no modo demo; nunca enviamos PAN/CVV ao servidor)
-  const [cardNumber, setCardNumber] = useState("");
-  const [cardHolder, setCardHolder] = useState("");
-  const [cardExpiry, setCardExpiry] = useState("");
-  const [cardCvv, setCardCvv] = useState("");
-
   // Estado da requisição e pedido
   const [submitting, setSubmitting] = useState(false);
-  const [simulating, setSimulating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeOrder, setActiveOrder] = useState<Order | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -116,16 +113,15 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
         items,
         couponCode,
         shippingMethodId,
-        paymentMethod,
-        installments,
+        paymentMethod: "pix",
         cep,
       });
     } catch {
       return null;
     }
-  }, [items, couponCode, shippingMethodId, paymentMethod, installments, cep]);
+  }, [items, couponCode, shippingMethodId, cep]);
 
-  // Polling automático para Pix pendente
+  // Polling automático para Pix pendente na MisticPay
   useEffect(() => {
     if (
       !isCheckoutOpen ||
@@ -137,12 +133,16 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
     }
     const interval = setInterval(async () => {
       try {
-        const res = await fetch(`/api/orders/${encodeURIComponent(activeOrder.id)}`, {
-          cache: "no-store",
-        });
+        const res = await fetch(
+          `/api/orders/${encodeURIComponent(activeOrder.id)}`,
+          { cache: "no-store" }
+        );
         if (!res.ok) return;
-        const data = await res.json();
-        const nextStatus = data?.status || data?.order?.status;
+        const data = await parseJsonSafe(res);
+        const orderObj = data?.order as Partial<Order> | undefined;
+        const nextStatus = (data?.status || orderObj?.status) as
+          | Order["status"]
+          | undefined;
 
         if (nextStatus === "approved") {
           setActiveOrder((prev) =>
@@ -150,8 +150,8 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
               ? {
                   ...prev,
                   status: "approved",
-                  mpStatus: data?.order?.mpStatus ?? prev.mpStatus,
-                  paidAt: data?.order?.paidAt ?? prev.paidAt,
+                  mpStatus: orderObj?.mpStatus ?? prev.mpStatus,
+                  paidAt: orderObj?.paidAt ?? prev.paidAt,
                 }
               : prev
           );
@@ -212,32 +212,20 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
     }
   };
 
-  const fillDemoCustomerData = () => {
-    setName("Marina Oliveira Santos");
-    setEmail("marina.verao@exemplo.com.br");
-    setPhone("(11) 98765-4321");
-    setCpf("529.982.247-25"); // CPF matematicamente válido para teste
-    setCep("04011-060");
-    setStreet("Rua Domingos de Morais");
-    setNumber("1840");
-    setComplement("Apto 42");
-    setNeighborhood("Vila Mariana");
-    setCity("São Paulo");
-    setStateUf("SP");
-    setErrorMsg(null);
-  };
-
-  const fillDemoCardData = () => {
-    setCardNumber("4111 1111 1111 1111");
-    setCardHolder(name || "MARINA O SANTOS");
-    setCardExpiry("12/30");
-    setCardCvv("123");
-    setErrorMsg(null);
-  };
-
   const handleContinueToPayment = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+
+    if (!name.trim()) {
+      setErrorMsg("Informe seu nome completo para emissão do Pix.");
+      return;
+    }
+    const cpfDigits = onlyDigits(cpf);
+    if (cpfDigits.length !== 11 && cpfDigits.length !== 14) {
+      setErrorMsg("Informe um CPF (11 dígitos) ou CNPJ válido para gerar o Pix.");
+      return;
+    }
+
     setActiveOrder(null);
     trackEvent({
       eventType: "checkout_step_payment",
@@ -254,21 +242,18 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
     }
   };
 
-  const submitCheckout = async (methodOverride?: PaymentMethod) => {
-    const chosenMethod = methodOverride ?? paymentMethod;
+  const submitPixCheckout = async () => {
     setErrorMsg(null);
-
     setSubmitting(true);
     try {
       const selectedShipping =
         liveSummary?.pricing.shippingMethodId ?? shippingMethodId;
-      const cardDigits = onlyDigits(cardNumber);
       const { visitorId, sessionId } = getAnalyticsIdentity();
       const utm = getOrCaptureUtmContext();
 
       trackEvent({
         eventType: "checkout_submit",
-        label: chosenMethod,
+        label: "pix",
         value: liveSummary?.pricing.total ?? 0,
         section: "Checkout Pagamento",
       });
@@ -277,8 +262,7 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
         items,
         couponCode,
         shippingMethodId: selectedShipping,
-        paymentMethod: chosenMethod,
-        installments: chosenMethod === "credit_card" ? installments : 1,
+        paymentMethod: "pix" as const,
         customer: {
           name: name.trim(),
           email: email.trim(),
@@ -294,14 +278,6 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
           city: city.trim(),
           state: stateUf.trim().toUpperCase(),
         },
-        card:
-          chosenMethod === "credit_card" && isDemoMode
-            ? {
-                holderName: cardHolder.trim() || name.trim() || "Cliente",
-                last4: (cardDigits.slice(-4) || "0000").padStart(4, "0"),
-                brand: cardDigits.startsWith("5") ? "Mastercard" : "Visa",
-              }
-            : undefined,
         tracking: {
           visitorId,
           sessionId,
@@ -318,12 +294,15 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
         body: JSON.stringify(payload),
       });
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || "Não foi possível processar o pedido.");
+      const data = await parseJsonSafe(res);
+      if (!res.ok || !data?.order) {
+        throw new Error(
+          (typeof data?.error === "string" && data.error) ||
+            "Não foi possível gerar o Pix. Verifique seus dados e tente novamente."
+        );
       }
 
-      const createdOrder: Order = data.order;
+      const createdOrder = data.order as Order;
       setActiveOrder(createdOrder);
 
       if (createdOrder.status === "approved") {
@@ -331,11 +310,9 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
         clearCart();
         addToast({
           title: `Pedido ${createdOrder.id} aprovado!`,
-          description: "Recebemos seu pagamento com sucesso.",
+          description: "Recebemos seu pagamento via Pix com sucesso.",
           tone: "success",
         });
-      } else if (createdOrder.paymentData?.checkoutUrl) {
-        window.location.href = createdOrder.paymentData.checkoutUrl;
       }
     } catch (err) {
       setErrorMsg(
@@ -343,35 +320,6 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
       );
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleSimulateApprove = async () => {
-    if (!activeOrder) return;
-    setSimulating(true);
-    setErrorMsg(null);
-    try {
-      const res = await fetch(`/api/orders/${activeOrder.id}/simulate-approve`, {
-        method: "POST",
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || "Falha ao simular aprovação.");
-      }
-      setActiveOrder(data.order);
-      setStep("success");
-      clearCart();
-      addToast({
-        title: `Pagamento aprovado!`,
-        description: `Pedido ${data.order.id} confirmado.`,
-        tone: "success",
-      });
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Erro ao simular aprovação."
-      );
-    } finally {
-      setSimulating(false);
     }
   };
 
@@ -414,7 +362,7 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
             </div>
             <div>
               <h2 className="font-display font-extrabold text-base sm:text-lg text-[#0B2545]">
-                Finalizar Compra Segura
+                Finalizar Compra Segura via Pix
               </h2>
               <div className="flex items-center gap-2 text-xs text-[#64748B]">
                 <span
@@ -430,7 +378,7 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
                     step === "payment" ? "font-bold text-[#0E9AA7]" : ""
                   }
                 >
-                  2. Pagamento
+                  2. Pix (5% OFF)
                 </span>
                 <span>→</span>
                 <span
@@ -490,20 +438,10 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
                     noValidate
                     className="bg-white rounded-2xl border border-[#E7E1D7] p-5 sm:p-6 space-y-5"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
                       <h3 className="font-display font-bold text-lg text-[#0B2545]">
                         Seus dados e endereço de entrega
                       </h3>
-                      {isDemoMode && (
-                        <button
-                          type="button"
-                          onClick={fillDemoCustomerData}
-                          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0E9AA7] bg-[#E0F2FE] hover:bg-[#BAE6FD] px-3 py-1.5 rounded-full transition-colors cursor-pointer"
-                        >
-                          <Sparkles className="w-3.5 h-3.5" />
-                          Preencher dados de teste
-                        </button>
-                      )}
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -550,7 +488,7 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
 
                       <div>
                         <label className="block text-xs font-bold text-[#334155] mb-1">
-                          CPF (para Nota Fiscal e Pix) *
+                          CPF (obrigatório para Pix e NF) *
                         </label>
                         <input
                           type="text"
@@ -727,13 +665,13 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
                       type="submit"
                       className="w-full inline-flex items-center justify-center gap-2 bg-[#F97316] hover:bg-[#EA580C] text-white font-bold py-4 px-6 rounded-xl text-base shadow-lg shadow-[#F97316]/25 transition-all cursor-pointer"
                     >
-                      <span>Ir para o Pagamento</span>
+                      <span>Ir para o Pagamento Pix</span>
                       <ArrowRight className="w-5 h-5" />
                     </button>
                   </form>
                 )}
 
-                {/* PASSO 2: PAGAMENTO */}
+                {/* PASSO 2: PAGAMENTO PIX VIA MISTICPAY */}
                 {step === "payment" && (
                   <div className="bg-white rounded-2xl border border-[#E7E1D7] p-5 sm:p-6 space-y-5">
                     <div className="flex items-center justify-between gap-2">
@@ -751,132 +689,57 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
                       </button>
                       <span className="text-xs font-semibold text-[#15803D] inline-flex items-center gap-1">
                         <ShieldCheck className="w-4 h-4" />
-                        {isDemoMode
-                          ? "Ambiente Demonstração"
-                          : "Pagamento 100% Seguro"}
+                        Pix MisticPay 100% Seguro
                       </span>
                     </div>
 
-                    {/* Abas de Pagamento */}
-                    {!activeOrder && !pixOnly && (
-                      <div className="grid grid-cols-3 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPaymentMethod("pix");
-                            setErrorMsg(null);
-                            trackEvent({
-                              eventType: "payment_method_select",
-                              label: "pix",
-                              section: "Checkout Pagamento",
-                            });
-                          }}
-                          className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                            paymentMethod === "pix"
-                              ? "border-[#15803D] bg-[#F0FDF4] ring-1 ring-[#15803D]"
-                              : "border-[#E2E8F0] hover:border-[#94A3B8]"
-                          }`}
-                        >
-                          <QrCode className="w-5 h-5 text-[#15803D] mb-1" />
-                          <p className="font-bold text-xs sm:text-sm text-[#0B2545]">
-                            Pix
-                          </p>
-                          <span className="inline-block text-[10px] font-bold text-[#15803D] bg-[#DCFCE7] px-1.5 py-0.5 rounded mt-0.5">
+                    {/* Pix Sem Pedido Gerado Ainda */}
+                    {!activeOrder && (
+                      <div className="space-y-4">
+                        <div className="flex items-center justify-between gap-2 p-3.5 rounded-xl border border-[#15803D] bg-[#F0FDF4]">
+                          <div className="flex items-center gap-2.5">
+                            <QrCode className="w-5 h-5 text-[#15803D]" />
+                            <div>
+                              <p className="font-bold text-sm text-[#0B2545]">
+                                Pagamento Instantâneo via Pix (MisticPay)
+                              </p>
+                              <p className="text-[11px] text-[#166534]">
+                                Aprovação imediata • Liberação prioritária de
+                                envio
+                              </p>
+                            </div>
+                          </div>
+                          <span className="text-[11px] font-extrabold text-[#15803D] bg-[#DCFCE7] px-2.5 py-1 rounded-full shrink-0">
                             5% OFF
                           </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPaymentMethod("credit_card");
-                            setErrorMsg(null);
-                            trackEvent({
-                              eventType: "payment_method_select",
-                              label: "credit_card",
-                              section: "Checkout Pagamento",
-                            });
-                          }}
-                          className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                            paymentMethod === "credit_card"
-                              ? "border-[#0E9AA7] bg-[#F0FDFA] ring-1 ring-[#0E9AA7]"
-                              : "border-[#E2E8F0] hover:border-[#94A3B8]"
-                          }`}
-                        >
-                          <CreditCard className="w-5 h-5 text-[#0E9AA7] mb-1" />
-                          <p className="font-bold text-xs sm:text-sm text-[#0B2545]">
-                            Cartão
-                          </p>
-                          <span className="inline-block text-[10px] font-semibold text-[#0369A1] mt-0.5">
-                            Até 6x s/ juros
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPaymentMethod("boleto");
-                            setErrorMsg(null);
-                            trackEvent({
-                              eventType: "payment_method_select",
-                              label: "boleto",
-                              section: "Checkout Pagamento",
-                            });
-                          }}
-                          className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                            paymentMethod === "boleto"
-                              ? "border-[#0B2545] bg-[#F8FAFC] ring-1 ring-[#0B2545]"
-                              : "border-[#E2E8F0] hover:border-[#94A3B8]"
-                          }`}
-                        >
-                          <Barcode className="w-5 h-5 text-[#0B2545] mb-1" />
-                          <p className="font-bold text-xs sm:text-sm text-[#0B2545]">
-                            Boleto
-                          </p>
-                          <span className="inline-block text-[10px] text-[#64748B] mt-0.5">
-                            1 a 2 dias úteis
-                          </span>
-                        </button>
-                      </div>
-                    )}
-
-                    {!activeOrder && pixOnly && (
-                      <div className="flex items-center justify-between gap-2 p-3.5 rounded-xl border border-[#15803D] bg-[#F0FDF4]">
-                        <div className="flex items-center gap-2.5">
-                          <QrCode className="w-5 h-5 text-[#15803D]" />
-                          <div>
-                            <p className="font-bold text-sm text-[#0B2545]">
-                              Pagamento Instantâneo via Pix
-                            </p>
-                            <p className="text-[11px] text-[#166534]">
-                              Aprovação imediata • Liberação prioritária de envio
-                            </p>
-                          </div>
                         </div>
-                        <span className="text-[11px] font-extrabold text-[#15803D] bg-[#DCFCE7] px-2.5 py-1 rounded-full shrink-0">
-                          5% OFF
-                        </span>
-                      </div>
-                    )}
 
-                    {/* PIX SEM PEDIDO GERADO AINDA */}
-                    {paymentMethod === "pix" && !activeOrder && (
-                      <div className="space-y-4">
+                        {!misticPayConfigured && (
+                          <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl p-4 text-xs leading-relaxed">
+                            <strong>MisticPay aguardando ativação:</strong>{" "}
+                            cadastre as variáveis{" "}
+                            <code>MISTICPAY_CLIENT_ID</code> e{" "}
+                            <code>MISTICPAY_CLIENT_SECRET</code> na Netlify para
+                            liberar a geração do Pix oficial.
+                          </div>
+                        )}
+
                         <div className="bg-[#F0FDF4] border border-[#BBF7D0] rounded-2xl p-4 space-y-2">
                           <p className="font-display font-bold text-sm text-[#15803D]">
-                            Você ganhou {formatBRL(liveSummary?.pricing.pixDiscount ?? 0)} de desconto pagando no Pix!
+                            Você ganhou{" "}
+                            {formatBRL(liveSummary?.pricing.pixDiscount ?? 0)} de
+                            desconto pagando no Pix!
                           </p>
                           <p className="text-xs text-[#166534] leading-relaxed">
                             Gere o QR Code agora e pague pelo app do seu banco.
-                            A aprovação acontece em segundos e seu pedido já
-                            entra na fila de envio hoje.
+                            A confirmação acontece automaticamente em segundos.
                           </p>
                         </div>
 
                         <button
                           type="button"
-                          disabled={submitting}
-                          onClick={() => submitCheckout("pix")}
+                          disabled={submitting || !misticPayConfigured}
+                          onClick={submitPixCheckout}
                           className="w-full inline-flex items-center justify-center gap-2 bg-[#16A34A] hover:bg-[#15803D] disabled:opacity-60 text-white font-bold py-4 px-6 rounded-xl text-base shadow-lg shadow-[#16A34A]/25 transition-all cursor-pointer"
                         >
                           {submitting ? (
@@ -895,19 +758,9 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
                       </div>
                     )}
 
-                    {/* PIX GERADO — QR CODE + COPIA E COLA */}
-                    {activeOrder && activeOrder.paymentMethod === "pix" && (
+                    {/* Pix Gerado — QR Code + Copia e Cola */}
+                    {activeOrder && (
                       <div className="space-y-5 text-center">
-                        {isDemoMode && (
-                          <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl p-3.5 text-xs text-left">
-                            <strong>Modo Demonstração Ativo:</strong> este Pix
-                            gera um QR Code real de teste sem cobrança real.
-                            Clique no botão{" "}
-                            <strong>Simular Pagamento Pix Aprovado</strong>{" "}
-                            abaixo para testar a confirmação imediata.
-                          </div>
-                        )}
-
                         <div className="space-y-1">
                           <p className="text-xs font-bold uppercase tracking-wider text-[#0E9AA7]">
                             Pedido {activeOrder.id} • Aguardando Pagamento
@@ -978,11 +831,7 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
                             className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0E9AA7] hover:underline"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
-                            <span>
-                              {activeOrder.paymentData.provider === "misticpay"
-                                ? "Abrir QR Code em nova aba"
-                                : "Abrir QR Code no site do Mercado Pago"}
-                            </span>
+                            <span>Abrir QR Code em nova aba</span>
                           </a>
                         )}
 
@@ -992,251 +841,8 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
                             Verificando confirmação bancária automaticamente...
                           </span>
                         </div>
-
-                        {isDemoMode && (
-                          <button
-                            type="button"
-                            disabled={simulating}
-                            onClick={handleSimulateApprove}
-                            className="w-full inline-flex items-center justify-center gap-2 bg-[#F97316] hover:bg-[#EA580C] disabled:opacity-60 text-white font-bold py-4 px-6 rounded-xl text-sm sm:text-base shadow-lg cursor-pointer"
-                          >
-                            {simulating ? (
-                              <Loader2 className="w-5 h-5 animate-spin" />
-                            ) : (
-                              <CheckCircle2 className="w-5 h-5" />
-                            )}
-                            <span>
-                              Simular Pagamento Pix Aprovado (Teste)
-                            </span>
-                          </button>
-                        )}
                       </div>
                     )}
-
-                    {/* CARTÃO DE CRÉDITO */}
-                    {paymentMethod === "credit_card" && !activeOrder && (
-                      <div className="space-y-4">
-                        {isDemoMode ? (
-                          <>
-                            <div className="flex items-center justify-between bg-[#F0FDFA] border border-[#BAE6FD] rounded-xl px-3.5 py-2.5 text-xs">
-                              <span className="text-[#0369A1] font-medium">
-                                Modo demonstração: nenhuma cobrança real será feita.
-                              </span>
-                              <button
-                                type="button"
-                                onClick={fillDemoCardData}
-                                className="font-bold text-[#0E9AA7] hover:underline shrink-0 cursor-pointer"
-                              >
-                                Usar cartão de teste
-                              </button>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <div className="sm:col-span-2">
-                                <label className="block text-xs font-bold text-[#334155] mb-1">
-                                  Número do Cartão *
-                                </label>
-                                <input
-                                  type="text"
-                                  value={cardNumber}
-                                  onChange={(e) =>
-                                    setCardNumber(formatCardNumber(e.target.value))
-                                  }
-                                  placeholder="0000 0000 0000 0000"
-                                  maxLength={19}
-                                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm tabular-nums focus:outline-none focus:border-[#0E9AA7]"
-                                />
-                              </div>
-                              <div className="sm:col-span-2">
-                                <label className="block text-xs font-bold text-[#334155] mb-1">
-                                  Nome Impresso no Cartão *
-                                </label>
-                                <input
-                                  type="text"
-                                  value={cardHolder}
-                                  onChange={(e) =>
-                                    setCardHolder(e.target.value.toUpperCase())
-                                  }
-                                  placeholder="COMO ESTÁ NO CARTÃO"
-                                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm uppercase focus:outline-none focus:border-[#0E9AA7]"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-xs font-bold text-[#334155] mb-1">
-                                  Validade (MM/AA) *
-                                </label>
-                                <input
-                                  type="text"
-                                  value={cardExpiry}
-                                  onChange={(e) =>
-                                    setCardExpiry(formatCardExpiry(e.target.value))
-                                  }
-                                  placeholder="12/30"
-                                  maxLength={5}
-                                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm tabular-nums focus:outline-none focus:border-[#0E9AA7]"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-xs font-bold text-[#334155] mb-1">
-                                  CVV *
-                                </label>
-                                <input
-                                  type="password"
-                                  value={cardCvv}
-                                  onChange={(e) =>
-                                    setCardCvv(onlyDigits(e.target.value).slice(0, 4))
-                                  }
-                                  placeholder="123"
-                                  maxLength={4}
-                                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm tabular-nums focus:outline-none focus:border-[#0E9AA7]"
-                                />
-                              </div>
-                            </div>
-                          </>
-                        ) : (
-                          <div className="bg-[#F0FDFA] border border-[#BAE6FD] rounded-2xl p-4 text-xs text-[#0369A1]">
-                            Ao continuar, você será redirecionado para o ambiente
-                            oficial e blindado do <strong>Mercado Pago Checkout Pro</strong>{" "}
-                            para digitar seu cartão com segurança total.
-                          </div>
-                        )}
-
-                        {/* Parcelamento */}
-                        {liveSummary && (
-                          <div>
-                            <label className="block text-xs font-bold text-[#334155] mb-1">
-                              Parcelamento
-                            </label>
-                            <select
-                              value={installments}
-                              onChange={(e) =>
-                                setInstallments(Number(e.target.value))
-                              }
-                              className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm font-semibold text-[#0B2545] bg-white focus:outline-none focus:border-[#0E9AA7]"
-                            >
-                              {liveSummary.installmentOptions.map((opt) => (
-                                <option key={opt.count} value={opt.count}>
-                                  {opt.count}x de {formatBRL(opt.installmentValue)}{" "}
-                                  {opt.interestFree
-                                    ? "sem juros"
-                                    : `(total ${formatBRL(opt.totalWithInterest)})`}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        )}
-
-                        <button
-                          type="button"
-                          disabled={submitting}
-                          onClick={() => submitCheckout("credit_card")}
-                          className="w-full inline-flex items-center justify-center gap-2 bg-[#F97316] hover:bg-[#EA580C] disabled:opacity-60 text-white font-bold py-4 px-6 rounded-xl text-base shadow-lg cursor-pointer"
-                        >
-                          {submitting ? (
-                            <Loader2 className="w-5 h-5 animate-spin" />
-                          ) : (
-                            <Lock className="w-5 h-5" />
-                          )}
-                          <span>
-                            {submitting
-                              ? "Processando pagamento..."
-                              : isDemoMode
-                                ? `Pagar ${installments}x de ${formatBRL(
-                                    liveSummary?.pricing.installmentValue ?? 0
-                                  )}`
-                                : "Ir para Pagamento Mercado Pago"}
-                          </span>
-                        </button>
-                      </div>
-                    )}
-
-                    {/* CHECKOUT PRO REDIRECT (MODO REAL MP PARA CARTÃO/BOLETO) */}
-                    {activeOrder && activeOrder.paymentData.checkoutUrl && (
-                      <div className="space-y-4 text-center py-4">
-                        <h3 className="font-display text-xl font-extrabold text-[#0B2545]">
-                          Pedido {activeOrder.id} pronto!
-                        </h3>
-                        <p className="text-sm text-[#475569]">
-                          Clique abaixo para concluir o pagamento com segurança no
-                          Mercado Pago.
-                        </p>
-                        <a
-                          href={activeOrder.paymentData.checkoutUrl}
-                          className="inline-flex items-center justify-center gap-2 bg-[#009EE3] hover:bg-[#0082BC] text-white font-bold px-6 py-4 rounded-xl text-base shadow-lg"
-                        >
-                          <span>Pagar no Mercado Pago</span>
-                          <ExternalLink className="w-4 h-4" />
-                        </a>
-                      </div>
-                    )}
-
-                    {/* BOLETO */}
-                    {paymentMethod === "boleto" && !activeOrder && (
-                      <div className="space-y-4">
-                        <div className="bg-[#FAF7F2] border border-[#E7E1D7] rounded-2xl p-4 text-xs text-[#475569] leading-relaxed">
-                          O boleto tem vencimento em 3 dias corridos e a
-                          compensação leva até 2 dias úteis após o pagamento.
-                          Para despacho imediato hoje, recomendamos Pix.
-                        </div>
-                        <button
-                          type="button"
-                          disabled={submitting}
-                          onClick={() => submitCheckout("boleto")}
-                          className="w-full inline-flex items-center justify-center gap-2 bg-[#0B2545] hover:bg-[#133866] disabled:opacity-60 text-white font-bold py-4 px-6 rounded-xl text-base cursor-pointer"
-                        >
-                          {submitting ? (
-                            <Loader2 className="w-5 h-5 animate-spin" />
-                          ) : (
-                            <Barcode className="w-5 h-5" />
-                          )}
-                          <span>
-                            Gerar Boleto de{" "}
-                            {formatBRL(liveSummary?.pricing.total ?? 0)}
-                          </span>
-                        </button>
-                      </div>
-                    )}
-
-                    {activeOrder &&
-                      activeOrder.paymentMethod === "boleto" &&
-                      activeOrder.paymentData.boletoLine && (
-                        <div className="space-y-4">
-                          <div className="bg-[#FAF7F2] border border-[#E7E1D7] rounded-2xl p-4 space-y-2">
-                            <p className="text-xs font-bold text-[#0B2545]">
-                              Linha digitável do Boleto ({activeOrder.id}):
-                            </p>
-                            <p className="font-mono text-xs bg-white p-3 rounded-xl border border-[#E2E8F0] break-all">
-                              {activeOrder.paymentData.boletoLine}
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleCopyText(
-                                  activeOrder.paymentData.boletoLine || ""
-                                )
-                              }
-                              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0E9AA7] hover:underline cursor-pointer"
-                            >
-                              <Copy className="w-3.5 h-3.5" />
-                              {copiedCode
-                                ? "Linha digitável copiada!"
-                                : "Copiar código de barras"}
-                            </button>
-                          </div>
-
-                          {isDemoMode && (
-                            <button
-                              type="button"
-                              disabled={simulating}
-                              onClick={handleSimulateApprove}
-                              className="w-full inline-flex items-center justify-center gap-2 bg-[#F97316] hover:bg-[#EA580C] text-white font-bold py-3.5 px-5 rounded-xl text-sm cursor-pointer"
-                            >
-                              <CheckCircle2 className="w-4 h-4" />
-                              Simular Compensação do Boleto (Teste)
-                            </button>
-                          )}
-                        </div>
-                      )}
                   </div>
                 )}
 
@@ -1350,7 +956,7 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
                   ))}
                 </div>
 
-                {/* Cupom no Checkout (antes de gerar pedido) */}
+                {/* Cupom no Checkout */}
                 {step !== "success" && !activeOrder && (
                   <div className="pt-2 border-t border-[#F1ECE3]">
                     {couponCode ? (
@@ -1426,7 +1032,7 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
 
                     <div className="flex justify-between items-baseline pt-2 border-t border-[#E7E1D7]">
                       <span className="font-display font-extrabold text-base text-[#0B2545]">
-                        Total
+                        Total no Pix
                       </span>
                       <div className="text-right">
                         <span className="font-display font-extrabold text-2xl text-[#0B2545] tabular-nums block">
@@ -1434,7 +1040,8 @@ export function CheckoutModal({ isDemoMode, pixOnly = false }: CheckoutModalProp
                         </span>
                         {displayPricing.totalSavings > 0 && (
                           <span className="text-[11px] font-bold text-[#15803D] tabular-nums">
-                            Você economiza {formatBRL(displayPricing.totalSavings)}
+                            Você economiza{" "}
+                            {formatBRL(displayPricing.totalSavings)}
                           </span>
                         )}
                       </div>

@@ -42,7 +42,7 @@ import type {
 import type { FulfillmentStatus, Order } from "@/types/store";
 
 interface AdminMeta {
-  paymentMode: "misticpay" | "production" | "sandbox" | "demo";
+  paymentMode: "misticpay" | "unconfigured";
   storeBackend?: "netlify-blobs" | "local-json";
   persistentStore: boolean;
   isDefaultPassword: boolean;
@@ -453,8 +453,8 @@ export default function AdminDashboardPage() {
   }, [dashboard, eventGroupFilter]);
 
   const orderStats = useMemo(() => {
-    const realOrders = orders.filter((o) => o.mode !== "demo");
-    const demoOrders = orders.filter((o) => o.mode === "demo");
+    const realOrders = orders.filter((o) => (o.mode as string) === "misticpay");
+    const demoOrders = orders.filter((o) => (o.mode as string) !== "misticpay");
     const approved = realOrders.filter((o) => o.status === "approved");
     const pending = realOrders.filter((o) => o.status === "pending");
     const revenue = approved.reduce((sum, o) => sum + o.pricing.total, 0);
@@ -469,9 +469,9 @@ export default function AdminDashboardPage() {
 
   const filteredOrders = useMemo(() => {
     if (orderFilter === "demo") {
-      return orders.filter((o) => o.mode === "demo");
+      return orders.filter((o) => (o.mode as string) !== "misticpay");
     }
-    const realOrders = orders.filter((o) => o.mode !== "demo");
+    const realOrders = orders.filter((o) => (o.mode as string) === "misticpay");
     return realOrders.filter((o) => {
       if (orderFilter === "approved") return o.status === "approved";
       if (orderFilter === "pending") return o.status === "pending";
@@ -580,22 +580,15 @@ export default function AdminDashboardPage() {
               <div className="hidden xl:flex items-center gap-1.5 text-[11px] font-semibold">
                 <span
                   className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border ${
-                    meta.paymentMode === "misticpay" ||
-                    meta.paymentMode === "production"
+                    meta.paymentMode === "misticpay"
                       ? "bg-[#DCFCE7] text-[#15803D] border-[#BBF7D0]"
-                      : meta.paymentMode === "sandbox"
-                        ? "bg-sky-50 text-sky-700 border-sky-200"
-                        : "bg-amber-50 text-amber-800 border-amber-200"
+                      : "bg-amber-50 text-amber-800 border-amber-200"
                   }`}
                 >
                   <ShieldCheck className="w-3 h-3" />
                   {meta.paymentMode === "misticpay"
-                    ? "MisticPay Pix"
-                    : meta.paymentMode === "production"
-                      ? "MP Produção"
-                      : meta.paymentMode === "sandbox"
-                        ? "MP Sandbox"
-                        : "Modo Demo"}
+                    ? "MisticPay Pix Ativo"
+                    : "MisticPay Aguardando Chaves"}
                 </span>
                 <span
                   className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border ${
@@ -699,7 +692,7 @@ export default function AdminDashboardPage() {
                 type="button"
                 onClick={() => setConfirmClear(true)}
                 className="inline-flex items-center gap-1 text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 px-2.5 py-2 rounded-xl text-xs font-bold cursor-pointer"
-                title="Zerar cliques e pedidos de teste (demo) — vendas reais do Mercado Pago não são apagadas"
+                title="Zerar eventos de cliques e pedidos antigos de teste — vendas reais MisticPay não são apagadas"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span className="hidden lg:inline">Zerar Testes</span>
@@ -756,14 +749,16 @@ export default function AdminDashboardPage() {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
-        {meta?.paymentMode === "demo" && (
+        {meta?.paymentMode === "unconfigured" && (
           <div className="bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm px-4 py-3 rounded-2xl flex items-start gap-2.5">
             <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
             <p>
-              <strong>Checkout em Modo Demo:</strong> visitas, cliques e cliques
-              por produto são 100% reais; <strong>Vendas Pagas</strong> e{" "}
-              <strong>Faturamento</strong> ficam zerados até ativar o Mercado
-              Pago (pedidos de teste não entram no faturamento).
+              <strong>MisticPay aguardando chaves:</strong> visitas, cliques e
+              cliques por produto já estão sendo medidos em tempo real; para
+              liberar o Pix e somar <strong>Vendas Pagas</strong> e{" "}
+              <strong>Faturamento</strong>, cadastre{" "}
+              <code>MISTICPAY_CLIENT_ID</code> e{" "}
+              <code>MISTICPAY_CLIENT_SECRET</code> na Netlify.
             </p>
           </div>
         )}
@@ -839,10 +834,10 @@ export default function AdminDashboardPage() {
                   {ov.ordersApproved}
                 </p>
                 <p className="text-[11px] text-[#64748B] tabular-nums">
-                  {meta?.paymentMode === "demo" && ov.ordersTotal === 0
+                  {meta?.paymentMode === "unconfigured" && ov.ordersTotal === 0
                     ? ov.demoOrdersCount > 0
-                      ? `${ov.demoOrdersCount} teste(s) demo ignorado(s)`
-                      : "Aguardando Mercado Pago ativo"
+                      ? `${ov.demoOrdersCount} teste(s) antigos ignorado(s)`
+                      : "Aguardando chaves MisticPay"
                     : `${ov.ordersTotal} pedidos reais (${ov.ordersPending} pendentes)`}
                 </p>
               </div>
@@ -1485,11 +1480,9 @@ export default function AdminDashboardPage() {
                             {badge.label}
                           </span>
                           <span className="text-xs font-semibold text-[#64748B] uppercase">
-                            {order.paymentMethod === "credit_card"
-                              ? `Cartão ${order.pricing.installments}x`
-                              : order.paymentMethod}
+                            Pix MisticPay
                           </span>
-                          {order.mode === "demo" && (
+                          {(order.mode as string) !== "misticpay" && (
                             <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
                               TESTE / DEMO (fora do faturamento)
                             </span>

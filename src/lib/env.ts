@@ -2,40 +2,6 @@ function cleanEnv(value: string | undefined): string {
   return value ? value.trim() : "";
 }
 
-export function getMpAccessToken(): string {
-  return (
-    cleanEnv(process.env.MP_ACCESS_TOKEN) ||
-    cleanEnv(process.env.MERCADOPAGO_ACCESS_TOKEN)
-  );
-}
-
-export function requireMpAccessToken(): string {
-  const token = getMpAccessToken();
-  if (!token) {
-    throw new Error(
-      "Variável de ambiente obrigatória ausente: MP_ACCESS_TOKEN."
-    );
-  }
-  return token;
-}
-
-export function getMpWebhookSecret(): string {
-  return (
-    cleanEnv(process.env.MP_WEBHOOK_SECRET) ||
-    cleanEnv(process.env.MERCADOPAGO_WEBHOOK_SECRET)
-  );
-}
-
-export function requireMpWebhookSecret(): string {
-  const secret = getMpWebhookSecret();
-  if (!secret) {
-    throw new Error(
-      "Variável de ambiente obrigatória ausente: MP_WEBHOOK_SECRET."
-    );
-  }
-  return secret;
-}
-
 export function getSiteUrl(): string {
   const raw =
     cleanEnv(process.env.SITE_URL) ||
@@ -108,21 +74,12 @@ export function validateProductionEnv(options?: { throwOnError?: boolean }): {
   ok: boolean;
   missing: string[];
 } {
-  const mpConfigured = Boolean(getMpAccessToken());
-  const misticConfigured = isMisticPayConfigured();
-
   const checks: Array<[string, string]> = [
     ["SITE_URL", cleanEnv(process.env.SITE_URL) || cleanEnv(process.env.URL)],
     ["ADMIN_PASSWORD", getAdminPassword()],
+    ["MISTICPAY_CLIENT_ID", getMisticPayClientId()],
+    ["MISTICPAY_CLIENT_SECRET", getMisticPayClientSecret()],
   ];
-
-  if (mpConfigured && !misticConfigured) {
-    checks.push(["MP_ACCESS_TOKEN", getMpAccessToken()]);
-    checks.push(["MP_WEBHOOK_SECRET", getMpWebhookSecret()]);
-  } else if (!misticConfigured) {
-    checks.push(["MISTICPAY_CLIENT_ID", getMisticPayClientId()]);
-    checks.push(["MISTICPAY_CLIENT_SECRET", getMisticPayClientSecret()]);
-  }
 
   const missing = checks
     .filter(([, value]) => !value)

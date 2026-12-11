@@ -19,8 +19,8 @@ export function FinalCtaSection() {
           </h2>
           <p className="text-sm sm:text-base text-white/85 max-w-xl mx-auto">
             Garanta agora com{" "}
-            <strong className="text-[#BBF7D0]">+5% OFF no Pix</strong> ou em
-            até 6x sem juros antes que o lote acabe.
+            <strong className="text-[#BBF7D0]">+5% OFF no Pix</strong> e
+            aprovação na hora antes que o lote acabe.
           </p>
           <div className="flex flex-col sm:flex-row justify-center gap-3 pt-2">
             <a

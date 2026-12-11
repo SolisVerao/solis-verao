@@ -68,7 +68,7 @@ export function ComboSpotlightSection() {
                     </span>
                   </div>
                   <p className="text-xs text-[#86EFAC] font-semibold mt-0.5 tabular-nums">
-                    {formatBRL(223.2)} no Pix • 6x de {formatBRL(39.16)} s/ juros
+                    {formatBRL(223.2)} no Pix (5% OFF extra) • Aprovação na hora
                   </p>
                 </div>
 

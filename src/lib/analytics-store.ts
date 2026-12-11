@@ -535,7 +535,7 @@ export function buildAnalyticsDashboard(
     }
   }
 
-  // Contabilizar apenas vendas reais aprovadas (Mercado Pago)
+  // Contabilizar apenas vendas reais aprovadas (MisticPay)
   const revenueApproved = approvedOrders.reduce(
     (sum, o) => sum + Number(o.pricing?.total || 0),
     0
@@ -793,11 +793,7 @@ export function buildAnalyticsDashboard(
     })
     .sort((a, b) => b.sessions - a.sessions);
 
-  const methodConfigs = [
-    { method: "pix", label: "Pix (-5%)" },
-    { method: "credit_card", label: "Cartão de Crédito" },
-    { method: "boleto", label: "Boleto Bancário" },
-  ];
+  const methodConfigs = [{ method: "pix", label: "Pix MisticPay (-5%)" }];
 
   const paymentMethods = methodConfigs.map((cfg) => {
     const matching = realOrders.filter((o) => o.paymentMethod === cfg.method);

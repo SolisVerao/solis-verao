@@ -121,7 +121,7 @@ export const FAQS: FaqItem[] = [
     id: "faq-pagamento",
     question: "Quais formas de pagamento aceitam?",
     answer:
-      "Pix com 5% OFF e aprovação na hora, Cartão de Crédito em até 12x (6x sem juros) e Boleto Bancário.",
+      "Aceitamos pagamento via Pix com 5% OFF extra e aprovação instantânea na hora.",
   },
   {
     id: "faq-frete",

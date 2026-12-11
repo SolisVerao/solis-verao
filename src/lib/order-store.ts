@@ -270,7 +270,7 @@ export async function clearOrders(
   const demoKeys: string[] = [];
   await mapWithConcurrency(keys, 20, async (key) => {
     const order = await store.getJson<Order>(key);
-    if (order?.mode === "demo") {
+    if (order && (order.mode as string) !== "misticpay") {
       demoKeys.push(key);
     }
   });
