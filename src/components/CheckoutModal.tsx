@@ -3,30 +3,19 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
-  ArrowLeft,
-  ArrowRight,
   Check,
   CheckCircle2,
   Copy,
   ExternalLink,
   Loader2,
-  Lock,
   MessageCircle,
-  QrCode,
-  ShieldCheck,
   Tag,
   Truck,
   X,
 } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { STORE_CONFIG } from "@/data/store";
-import {
-  formatBRL,
-  formatCEP,
-  formatCPF,
-  formatPhone,
-  onlyDigits,
-} from "@/lib/format";
+import { formatBRL, formatCEP, formatPhone, onlyDigits } from "@/lib/format";
 import {
   getAnalyticsIdentity,
   getOrCaptureUtmContext,
@@ -35,11 +24,7 @@ import {
 import { calculateOrderTotals } from "@/lib/pricing";
 import type { Order, ShippingMethodId } from "@/types/store";
 
-interface CheckoutModalProps {
-  misticPayConfigured: boolean;
-}
-
-type CheckoutStep = "details" | "payment" | "success";
+type CheckoutStep = "form" | "sent";
 
 async function parseJsonSafe(
   res: Response
@@ -53,7 +38,7 @@ async function parseJsonSafe(
   }
 }
 
-export function CheckoutModal({ misticPayConfigured }: CheckoutModalProps) {
+export function CheckoutModal() {
   const {
     items,
     isCheckoutOpen,
@@ -67,16 +52,15 @@ export function CheckoutModal({ misticPayConfigured }: CheckoutModalProps) {
     addToast,
   } = useCart();
 
-  const [step, setStep] = useState<CheckoutStep>("details");
+  const [step, setStep] = useState<CheckoutStep>("form");
   const [couponInput, setCouponInput] = useState("");
 
-  // Dados do cliente
+  // Dados essenciais e opcionais do lead
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [cpf, setCpf] = useState("");
+  const [notes, setNotes] = useState("");
 
-  // Endereço
+  // Endereço opcional (CEP calcula frete e preenche ViaCEP)
   const [cep, setCep] = useState("");
   const [street, setStreet] = useState("");
   const [number, setNumber] = useState("");
@@ -86,25 +70,30 @@ export function CheckoutModal({ misticPayConfigured }: CheckoutModalProps) {
   const [stateUf, setStateUf] = useState("");
   const [cepLoading, setCepLoading] = useState(false);
 
-  // Estado da requisição e pedido
+  // Estado de envio
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [activeOrder, setActiveOrder] = useState<Order | null>(null);
-  const [copiedCode, setCopiedCode] = useState(false);
+  const [sentResult, setSentResult] = useState<{
+    order: Order;
+    whatsappUrl: string;
+    whatsappMessage: string;
+  } | null>(null);
+  const [copiedMsg, setCopiedMsg] = useState(false);
 
   useEffect(() => {
     if (!isCheckoutOpen) return;
-    if (step === "success" && !activeOrder) {
-      setStep("details");
+    if (step === "sent" && !sentResult) {
+      setStep("form");
     }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        handleClose();
+        setIsCheckoutOpen(false);
+        setErrorMsg(null);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  });
+  }, [isCheckoutOpen, step, sentResult, setIsCheckoutOpen]);
 
   const liveSummary = useMemo(() => {
     if (items.length === 0) return null;
@@ -121,71 +110,14 @@ export function CheckoutModal({ misticPayConfigured }: CheckoutModalProps) {
     }
   }, [items, couponCode, shippingMethodId, cep]);
 
-  // Polling automático para Pix pendente na MisticPay
-  useEffect(() => {
-    if (
-      !isCheckoutOpen ||
-      step !== "payment" ||
-      !activeOrder ||
-      activeOrder.status !== "pending"
-    ) {
-      return;
-    }
-    const interval = setInterval(async () => {
-      try {
-        const res = await fetch(
-          `/api/orders/${encodeURIComponent(activeOrder.id)}`,
-          { cache: "no-store" }
-        );
-        if (!res.ok) return;
-        const data = await parseJsonSafe(res);
-        const orderObj = data?.order as Partial<Order> | undefined;
-        const nextStatus = (data?.status || orderObj?.status) as
-          | Order["status"]
-          | undefined;
-
-        if (nextStatus === "approved") {
-          setActiveOrder((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  status: "approved",
-                  mpStatus: orderObj?.mpStatus ?? prev.mpStatus,
-                  paidAt: orderObj?.paidAt ?? prev.paidAt,
-                }
-              : prev
-          );
-          setStep("success");
-          clearCart();
-        } else if (
-          nextStatus === "rejected" ||
-          nextStatus === "cancelled" ||
-          nextStatus === "refunded"
-        ) {
-          setActiveOrder((prev) =>
-            prev ? { ...prev, status: nextStatus } : prev
-          );
-          setErrorMsg(
-            nextStatus === "refunded"
-              ? "Este pagamento foi reembolsado."
-              : "O pagamento Pix não foi concluído ou expirou. Gere um novo código se desejar."
-          );
-        }
-      } catch {
-        // Ignora erro transitório de polling
-      }
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [isCheckoutOpen, step, activeOrder, clearCart]);
-
   if (!isCheckoutOpen) return null;
 
   const handleClose = () => {
     setIsCheckoutOpen(false);
     setErrorMsg(null);
-    if (step === "success") {
-      setActiveOrder(null);
-      setStep("details");
+    if (step === "sent") {
+      setSentResult(null);
+      setStep("form");
     }
   };
 
@@ -212,29 +144,6 @@ export function CheckoutModal({ misticPayConfigured }: CheckoutModalProps) {
     }
   };
 
-  const handleContinueToPayment = (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg(null);
-
-    if (!name.trim()) {
-      setErrorMsg("Informe seu nome completo para emissão do Pix.");
-      return;
-    }
-    const cpfDigits = onlyDigits(cpf);
-    if (cpfDigits.length !== 11 && cpfDigits.length !== 14) {
-      setErrorMsg("Informe um CPF (11 dígitos) ou CNPJ válido para gerar o Pix.");
-      return;
-    }
-
-    setActiveOrder(null);
-    trackEvent({
-      eventType: "checkout_step_payment",
-      value: liveSummary?.pricing.total ?? 0,
-      section: "Checkout Passo 2",
-    });
-    setStep("payment");
-  };
-
   const handleApplyCoupon = () => {
     if (!couponInput.trim()) return;
     if (applyCoupon(couponInput)) {
@@ -242,8 +151,17 @@ export function CheckoutModal({ misticPayConfigured }: CheckoutModalProps) {
     }
   };
 
-  const submitPixCheckout = async () => {
+  const handleSubmitWhatsApp = async (e: React.FormEvent) => {
+    e.preventDefault();
     setErrorMsg(null);
+
+    if (!name.trim()) {
+      setErrorMsg(
+        "Informe seu nome completo para montar o resumo do pedido no WhatsApp."
+      );
+      return;
+    }
+
     setSubmitting(true);
     try {
       const selectedShipping =
@@ -252,22 +170,20 @@ export function CheckoutModal({ misticPayConfigured }: CheckoutModalProps) {
       const utm = getOrCaptureUtmContext();
 
       trackEvent({
-        eventType: "checkout_submit",
-        label: "pix",
+        eventType: "checkout_step_payment",
+        label: "whatsapp",
         value: liveSummary?.pricing.total ?? 0,
-        section: "Checkout Pagamento",
+        section: "Checkout WhatsApp",
       });
 
       const payload = {
         items,
         couponCode,
         shippingMethodId: selectedShipping,
-        paymentMethod: "pix" as const,
+        notes: notes.trim(),
         customer: {
           name: name.trim(),
-          email: email.trim(),
           phone: phone.trim(),
-          cpf: cpf.trim(),
         },
         address: {
           cep: cep.trim(),
@@ -295,100 +211,96 @@ export function CheckoutModal({ misticPayConfigured }: CheckoutModalProps) {
       });
 
       const data = await parseJsonSafe(res);
-      if (!res.ok || !data?.order) {
+      if (!res.ok || !data?.order || typeof data.whatsappUrl !== "string") {
         throw new Error(
           (typeof data?.error === "string" && data.error) ||
-            "Não foi possível gerar o Pix. Verifique seus dados e tente novamente."
+            "Não foi possível montar o pedido. Tente novamente."
         );
       }
 
       const createdOrder = data.order as Order;
-      setActiveOrder(createdOrder);
+      const whatsappUrl = data.whatsappUrl;
+      const whatsappMessage = String(data.whatsappMessage || "");
 
-      if (createdOrder.status === "approved") {
-        setStep("success");
-        clearCart();
-        addToast({
-          title: `Pedido ${createdOrder.id} aprovado!`,
-          description: "Recebemos seu pagamento via Pix com sucesso.",
-          tone: "success",
-        });
+      trackEvent({
+        eventType: "checkout_submit",
+        label: "whatsapp",
+        value: createdOrder.pricing.total,
+        section: "Checkout WhatsApp",
+      });
+
+      setSentResult({ order: createdOrder, whatsappUrl, whatsappMessage });
+      setStep("sent");
+
+      addToast({
+        title: `Pedido #${createdOrder.id} pronto!`,
+        description: "Abrindo conversa no WhatsApp oficial Solis Verão.",
+        tone: "success",
+      });
+
+      if (typeof window !== "undefined") {
+        window.open(whatsappUrl, "_blank", "noopener,noreferrer");
       }
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : "Erro ao finalizar pedido."
+        err instanceof Error
+          ? err.message
+          : "Erro ao preparar pedido para o WhatsApp."
       );
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleCopyText = (text: string) => {
+  const handleCopyMessage = () => {
+    if (!sentResult?.whatsappMessage) return;
     if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(text).catch(() => {});
+      navigator.clipboard.writeText(sentResult.whatsappMessage).catch(() => {});
     }
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 2500);
+    setCopiedMsg(true);
+    setTimeout(() => setCopiedMsg(false), 2500);
   };
 
-  const displayPricing = activeOrder?.pricing ?? liveSummary?.pricing;
-  const displayItems = activeOrder?.items ?? liveSummary?.resolvedItems ?? [];
+  const handleFinishAndClear = () => {
+    clearCart();
+    setSentResult(null);
+    setStep("form");
+    setIsCheckoutOpen(false);
+  };
 
-  const waReceiptUrl = activeOrder
-    ? `https://wa.me/${STORE_CONFIG.whatsappNumber}?text=${encodeURIComponent(
-        `Olá Solis Verão! Acabei de confirmar o pedido ${activeOrder.id} (${formatBRL(
-          activeOrder.pricing.total
-        )}) em nome de ${activeOrder.customer.name}.`
-      )}`
-    : "#";
+  const displayPricing = sentResult?.order.pricing ?? liveSummary?.pricing;
+  const displayItems =
+    sentResult?.order.items ?? liveSummary?.resolvedItems ?? [];
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B2545]/70 backdrop-blur-xs p-2 sm:p-6 overflow-y-auto"
       role="dialog"
       aria-modal="true"
-      aria-label="Checkout Solis Verão"
+      aria-label="Finalizar Pedido no WhatsApp"
       onClick={handleClose}
     >
       <div
         className="relative bg-[#FAF7F2] w-full max-w-5xl rounded-3xl shadow-2xl overflow-hidden my-auto max-h-[94vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Barra Superior do Checkout */}
+        {/* Barra Superior */}
         <div className="bg-white border-b border-[#E7E1D7] px-5 sm:px-7 py-4 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#DCFCE7] text-[#15803D] flex items-center justify-center">
-              <Lock className="w-4 h-4" />
+            <div className="w-10 h-10 rounded-xl bg-[#DCFCE7] text-[#15803D] flex items-center justify-center shrink-0">
+              <MessageCircle className="w-5 h-5" />
             </div>
             <div>
               <h2 className="font-display font-extrabold text-base sm:text-lg text-[#0B2545]">
-                Finalizar Compra Segura via Pix
+                Finalizar Pedido no WhatsApp
               </h2>
-              <div className="flex items-center gap-2 text-xs text-[#64748B]">
-                <span
-                  className={
-                    step === "details" ? "font-bold text-[#0E9AA7]" : ""
-                  }
-                >
-                  1. Entrega
-                </span>
-                <span>→</span>
-                <span
-                  className={
-                    step === "payment" ? "font-bold text-[#0E9AA7]" : ""
-                  }
-                >
-                  2. Pix (5% OFF)
-                </span>
-                <span>→</span>
-                <span
-                  className={
-                    step === "success" ? "font-bold text-[#15803D]" : ""
-                  }
-                >
-                  3. Confirmação
-                </span>
-              </div>
+              <p className="text-xs text-[#64748B]">
+                Atendimento oficial{" "}
+                <strong className="text-[#15803D]">
+                  {STORE_CONFIG.whatsappDisplay}
+                </strong>{" "}
+                • +5% OFF no Pix
+              </p>
             </div>
           </div>
 
@@ -402,9 +314,9 @@ export function CheckoutModal({ misticPayConfigured }: CheckoutModalProps) {
           </button>
         </div>
 
-        {/* Conteúdo Scrollável */}
+        {/* Conteúdo */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-7">
-          {displayItems.length === 0 && step !== "success" ? (
+          {displayItems.length === 0 && step !== "sent" ? (
             <div className="bg-white rounded-2xl border border-[#E7E1D7] p-8 text-center space-y-3">
               <p className="font-display font-bold text-lg text-[#0B2545]">
                 Seu carrinho está vazio
@@ -431,49 +343,36 @@ export function CheckoutModal({ misticPayConfigured }: CheckoutModalProps) {
                   </div>
                 )}
 
-                {/* PASSO 1: DADOS & ENTREGA */}
-                {step === "details" && (
+                {step === "form" && (
                   <form
-                    onSubmit={handleContinueToPayment}
+                    onSubmit={handleSubmitWhatsApp}
                     noValidate
                     className="bg-white rounded-2xl border border-[#E7E1D7] p-5 sm:p-6 space-y-5"
                   >
-                    <div>
-                      <h3 className="font-display font-bold text-lg text-[#0B2545]">
-                        Seus dados e endereço de entrega
-                      </h3>
+                    <div className="bg-[#F0FDF4] border border-[#BBF7D0] rounded-2xl p-4 text-xs sm:text-sm text-[#166534] leading-relaxed">
+                      <strong>Seu carrinho já está montado!</strong> Preencha seu
+                      nome (e CEP caso queira calcular frete e endereço) e
+                      clique no botão verde abaixo para enviar o resumo pronto no
+                      nosso WhatsApp oficial.
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                       <div className="sm:col-span-2">
                         <label className="block text-xs font-bold text-[#334155] mb-1">
-                          Nome Completo *
+                          Seu Nome Completo *
                         </label>
                         <input
                           type="text"
                           value={name}
                           onChange={(e) => setName(e.target.value)}
                           placeholder="Ex: Marina Oliveira Santos"
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0E9AA7]"
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#16A34A]"
                         />
                       </div>
 
                       <div>
                         <label className="block text-xs font-bold text-[#334155] mb-1">
-                          E-mail *
-                        </label>
-                        <input
-                          type="email"
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder="voce@email.com"
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0E9AA7]"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-[#334155] mb-1">
-                          WhatsApp (com DDD) *
+                          Seu WhatsApp (opcional)
                         </label>
                         <input
                           type="tel"
@@ -482,27 +381,13 @@ export function CheckoutModal({ misticPayConfigured }: CheckoutModalProps) {
                             setPhone(formatPhone(e.target.value))
                           }
                           placeholder="(11) 98765-4321"
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm tabular-nums focus:outline-none focus:border-[#0E9AA7]"
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm tabular-nums focus:outline-none focus:border-[#16A34A]"
                         />
                       </div>
 
                       <div>
                         <label className="block text-xs font-bold text-[#334155] mb-1">
-                          CPF (obrigatório para Pix e NF) *
-                        </label>
-                        <input
-                          type="text"
-                          value={cpf}
-                          onChange={(e) => setCpf(formatCPF(e.target.value))}
-                          placeholder="000.000.000-00"
-                          maxLength={14}
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm tabular-nums focus:outline-none focus:border-[#0E9AA7]"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-[#334155] mb-1">
-                          CEP *{" "}
+                          CEP para Frete (opcional){" "}
                           {cepLoading && (
                             <span className="text-[#0E9AA7] font-normal">
                               (buscando...)
@@ -515,99 +400,103 @@ export function CheckoutModal({ misticPayConfigured }: CheckoutModalProps) {
                           onChange={(e) => handleCepChange(e.target.value)}
                           placeholder="00000-000"
                           maxLength={9}
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm tabular-nums focus:outline-none focus:border-[#0E9AA7]"
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm tabular-nums focus:outline-none focus:border-[#16A34A]"
                         />
                       </div>
 
-                      <div className="sm:col-span-2 grid grid-cols-12 gap-3">
-                        <div className="col-span-8">
-                          <label className="block text-xs font-bold text-[#334155] mb-1">
-                            Rua / Avenida *
-                          </label>
-                          <input
-                            type="text"
-                            value={street}
-                            onChange={(e) => setStreet(e.target.value)}
-                            placeholder="Rua das Palmeiras"
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0E9AA7]"
-                          />
-                        </div>
-                        <div className="col-span-4">
-                          <label className="block text-xs font-bold text-[#334155] mb-1">
-                            Número *
-                          </label>
-                          <input
-                            type="text"
-                            value={number}
-                            onChange={(e) => setNumber(e.target.value)}
-                            placeholder="123"
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0E9AA7]"
-                          />
-                        </div>
-                      </div>
+                      {(cep.length >= 8 || street) && (
+                        <>
+                          <div className="sm:col-span-2 grid grid-cols-12 gap-3">
+                            <div className="col-span-8">
+                              <label className="block text-xs font-bold text-[#334155] mb-1">
+                                Rua / Avenida
+                              </label>
+                              <input
+                                type="text"
+                                value={street}
+                                onChange={(e) => setStreet(e.target.value)}
+                                placeholder="Rua das Palmeiras"
+                                className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#16A34A]"
+                              />
+                            </div>
+                            <div className="col-span-4">
+                              <label className="block text-xs font-bold text-[#334155] mb-1">
+                                Número
+                              </label>
+                              <input
+                                type="text"
+                                value={number}
+                                onChange={(e) => setNumber(e.target.value)}
+                                placeholder="123"
+                                className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#16A34A]"
+                              />
+                            </div>
+                          </div>
 
-                      <div>
-                        <label className="block text-xs font-bold text-[#334155] mb-1">
-                          Complemento
-                        </label>
-                        <input
-                          type="text"
-                          value={complement}
-                          onChange={(e) => setComplement(e.target.value)}
-                          placeholder="Apto, Bloco, Casa"
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0E9AA7]"
-                        />
-                      </div>
+                          <div>
+                            <label className="block text-xs font-bold text-[#334155] mb-1">
+                              Complemento
+                            </label>
+                            <input
+                              type="text"
+                              value={complement}
+                              onChange={(e) => setComplement(e.target.value)}
+                              placeholder="Apto, Bloco, Casa"
+                              className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#16A34A]"
+                            />
+                          </div>
 
-                      <div>
-                        <label className="block text-xs font-bold text-[#334155] mb-1">
-                          Bairro *
-                        </label>
-                        <input
-                          type="text"
-                          value={neighborhood}
-                          onChange={(e) => setNeighborhood(e.target.value)}
-                          placeholder="Centro"
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0E9AA7]"
-                        />
-                      </div>
+                          <div>
+                            <label className="block text-xs font-bold text-[#334155] mb-1">
+                              Bairro
+                            </label>
+                            <input
+                              type="text"
+                              value={neighborhood}
+                              onChange={(e) => setNeighborhood(e.target.value)}
+                              placeholder="Centro"
+                              className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#16A34A]"
+                            />
+                          </div>
 
-                      <div>
-                        <label className="block text-xs font-bold text-[#334155] mb-1">
-                          Cidade *
-                        </label>
-                        <input
-                          type="text"
-                          value={city}
-                          onChange={(e) => setCity(e.target.value)}
-                          placeholder="São Paulo"
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#0E9AA7]"
-                        />
-                      </div>
+                          <div>
+                            <label className="block text-xs font-bold text-[#334155] mb-1">
+                              Cidade
+                            </label>
+                            <input
+                              type="text"
+                              value={city}
+                              onChange={(e) => setCity(e.target.value)}
+                              placeholder="São Paulo"
+                              className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#16A34A]"
+                            />
+                          </div>
 
-                      <div>
-                        <label className="block text-xs font-bold text-[#334155] mb-1">
-                          UF *
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={2}
-                          value={stateUf}
-                          onChange={(e) =>
-                            setStateUf(e.target.value.toUpperCase())
-                          }
-                          placeholder="SP"
-                          className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm uppercase focus:outline-none focus:border-[#0E9AA7]"
-                        />
-                      </div>
+                          <div>
+                            <label className="block text-xs font-bold text-[#334155] mb-1">
+                              UF
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={2}
+                              value={stateUf}
+                              onChange={(e) =>
+                                setStateUf(e.target.value.toUpperCase())
+                              }
+                              placeholder="SP"
+                              className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm uppercase focus:outline-none focus:border-[#16A34A]"
+                            />
+                          </div>
+                        </>
+                      )}
                     </div>
 
                     {/* Opções de Frete */}
                     {liveSummary && (
-                      <div className="space-y-2 pt-2">
+                      <div className="space-y-2 pt-1">
                         <p className="text-xs font-bold uppercase tracking-wider text-[#64748B] flex items-center gap-1.5">
                           <Truck className="w-4 h-4 text-[#0E9AA7]" />
-                          Modalidade de Entrega
+                          Preferência de Entrega
                         </p>
                         <div className="space-y-2">
                           {liveSummary.shippingOptions.map((opt) => {
@@ -618,8 +507,8 @@ export function CheckoutModal({ misticPayConfigured }: CheckoutModalProps) {
                                 key={opt.id}
                                 className={`flex items-center justify-between gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
                                   selected
-                                    ? "border-[#0E9AA7] bg-[#F0FDFA]"
-                                    : "border-[#E2E8F0] hover:border-[#0E9AA7]/50"
+                                    ? "border-[#16A34A] bg-[#F0FDF4]"
+                                    : "border-[#E2E8F0] hover:border-[#16A34A]/50"
                                 }`}
                               >
                                 <div className="flex items-center gap-3">
@@ -632,7 +521,7 @@ export function CheckoutModal({ misticPayConfigured }: CheckoutModalProps) {
                                         opt.id as ShippingMethodId
                                       )
                                     }
-                                    className="accent-[#0E9AA7]"
+                                    className="accent-[#16A34A]"
                                   />
                                   <div>
                                     <p className="text-sm font-bold text-[#0B2545]">
@@ -661,264 +550,108 @@ export function CheckoutModal({ misticPayConfigured }: CheckoutModalProps) {
                       </div>
                     )}
 
+                    <div>
+                      <label className="block text-xs font-bold text-[#334155] mb-1">
+                        Observação para o atendente (opcional)
+                      </label>
+                      <input
+                        type="text"
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        maxLength={280}
+                        placeholder="Ex: Quero pagar no Pix com 5% OFF / Melhor horário de entrega..."
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-sm focus:outline-none focus:border-[#16A34A]"
+                      />
+                    </div>
+
                     <button
                       type="submit"
-                      className="w-full inline-flex items-center justify-center gap-2 bg-[#F97316] hover:bg-[#EA580C] text-white font-bold py-4 px-6 rounded-xl text-base shadow-lg shadow-[#F97316]/25 transition-all cursor-pointer"
+                      disabled={submitting}
+                      className="w-full inline-flex items-center justify-center gap-2.5 bg-[#16A34A] hover:bg-[#15803D] disabled:opacity-60 text-white font-bold py-4 px-6 rounded-xl text-base shadow-lg shadow-[#16A34A]/25 transition-all cursor-pointer"
                     >
-                      <span>Ir para o Pagamento Pix</span>
-                      <ArrowRight className="w-5 h-5" />
+                      {submitting ? (
+                        <Loader2 className="w-5 h-5 animate-spin" />
+                      ) : (
+                        <MessageCircle className="w-5 h-5" />
+                      )}
+                      <span>
+                        {submitting
+                          ? "Preparando pedido..."
+                          : "Enviar Pedido no WhatsApp"}
+                      </span>
                     </button>
                   </form>
                 )}
 
-                {/* PASSO 2: PAGAMENTO PIX VIA MISTICPAY */}
-                {step === "payment" && (
-                  <div className="bg-white rounded-2xl border border-[#E7E1D7] p-5 sm:p-6 space-y-5">
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setStep("details");
-                          setActiveOrder(null);
-                          setErrorMsg(null);
-                        }}
-                        className="inline-flex items-center gap-1.5 text-xs font-bold text-[#475569] hover:text-[#0B2545] cursor-pointer"
-                      >
-                        <ArrowLeft className="w-4 h-4" />
-                        Voltar para entrega
-                      </button>
-                      <span className="text-xs font-semibold text-[#15803D] inline-flex items-center gap-1">
-                        <ShieldCheck className="w-4 h-4" />
-                        Pix MisticPay 100% Seguro
-                      </span>
-                    </div>
-
-                    {/* Pix Sem Pedido Gerado Ainda */}
-                    {!activeOrder && (
-                      <div className="space-y-4">
-                        <div className="flex items-center justify-between gap-2 p-3.5 rounded-xl border border-[#15803D] bg-[#F0FDF4]">
-                          <div className="flex items-center gap-2.5">
-                            <QrCode className="w-5 h-5 text-[#15803D]" />
-                            <div>
-                              <p className="font-bold text-sm text-[#0B2545]">
-                                Pagamento Instantâneo via Pix (MisticPay)
-                              </p>
-                              <p className="text-[11px] text-[#166534]">
-                                Aprovação imediata • Liberação prioritária de
-                                envio
-                              </p>
-                            </div>
-                          </div>
-                          <span className="text-[11px] font-extrabold text-[#15803D] bg-[#DCFCE7] px-2.5 py-1 rounded-full shrink-0">
-                            5% OFF
-                          </span>
-                        </div>
-
-                        {!misticPayConfigured && (
-                          <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl p-4 text-xs leading-relaxed">
-                            <strong>MisticPay aguardando ativação:</strong>{" "}
-                            cadastre as variáveis{" "}
-                            <code>MISTICPAY_CLIENT_ID</code> e{" "}
-                            <code>MISTICPAY_CLIENT_SECRET</code> na Netlify para
-                            liberar a geração do Pix oficial.
-                          </div>
-                        )}
-
-                        <div className="bg-[#F0FDF4] border border-[#BBF7D0] rounded-2xl p-4 space-y-2">
-                          <p className="font-display font-bold text-sm text-[#15803D]">
-                            Você ganhou{" "}
-                            {formatBRL(liveSummary?.pricing.pixDiscount ?? 0)} de
-                            desconto pagando no Pix!
-                          </p>
-                          <p className="text-xs text-[#166534] leading-relaxed">
-                            Gere o QR Code agora e pague pelo app do seu banco.
-                            A confirmação acontece automaticamente em segundos.
-                          </p>
-                        </div>
-
-                        <button
-                          type="button"
-                          disabled={submitting || !misticPayConfigured}
-                          onClick={submitPixCheckout}
-                          className="w-full inline-flex items-center justify-center gap-2 bg-[#16A34A] hover:bg-[#15803D] disabled:opacity-60 text-white font-bold py-4 px-6 rounded-xl text-base shadow-lg shadow-[#16A34A]/25 transition-all cursor-pointer"
-                        >
-                          {submitting ? (
-                            <Loader2 className="w-5 h-5 animate-spin" />
-                          ) : (
-                            <QrCode className="w-5 h-5" />
-                          )}
-                          <span>
-                            {submitting
-                              ? "Gerando QR Code Pix..."
-                              : `Gerar Pix de ${formatBRL(
-                                  liveSummary?.pricing.total ?? 0
-                                )}`}
-                          </span>
-                        </button>
+                {step === "sent" && sentResult && (
+                  <div className="bg-white rounded-2xl border border-[#BBF7D0] p-6 sm:p-7 space-y-5">
+                    <div className="flex flex-col items-center text-center space-y-2.5">
+                      <div className="w-14 h-14 rounded-full bg-[#DCFCE7] text-[#15803D] flex items-center justify-center">
+                        <CheckCircle2 className="w-8 h-8" />
                       </div>
-                    )}
-
-                    {/* Pix Gerado — QR Code + Copia e Cola */}
-                    {activeOrder && (
-                      <div className="space-y-5 text-center">
-                        <div className="space-y-1">
-                          <p className="text-xs font-bold uppercase tracking-wider text-[#0E9AA7]">
-                            Pedido {activeOrder.id} • Aguardando Pagamento
-                          </p>
-                          <h3 className="font-display text-2xl font-extrabold text-[#0B2545] tabular-nums">
-                            Pague {formatBRL(activeOrder.pricing.total)} via Pix
-                          </h3>
-                        </div>
-
-                        {activeOrder.paymentData.qrCodeBase64 && (
-                          <div className="inline-block p-4 bg-white rounded-2xl border-2 border-[#E2E8F0] shadow-sm">
-                            <img
-                              src={
-                                activeOrder.paymentData.qrCodeBase64.startsWith(
-                                  "data:"
-                                )
-                                  ? activeOrder.paymentData.qrCodeBase64
-                                  : `data:image/png;base64,${activeOrder.paymentData.qrCodeBase64}`
-                              }
-                              alt="QR Code Pix"
-                              className="w-52 h-52 mx-auto"
-                            />
-                          </div>
-                        )}
-
-                        {activeOrder.paymentData.qrCode && (
-                          <div className="space-y-2 text-left">
-                            <label className="block text-xs font-bold text-[#475569]">
-                              Código Pix Copia e Cola:
-                            </label>
-                            <div className="flex gap-2">
-                              <input
-                                type="text"
-                                readOnly
-                                value={activeOrder.paymentData.qrCode}
-                                className="flex-1 px-3 py-2.5 bg-[#FAF7F2] border border-[#E2E8F0] rounded-xl text-xs font-mono text-[#334155]"
-                              />
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleCopyText(
-                                    activeOrder.paymentData.qrCode || ""
-                                  )
-                                }
-                                className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#0B2545] text-white rounded-xl text-xs font-bold hover:bg-[#133866] shrink-0 cursor-pointer"
-                              >
-                                {copiedCode ? (
-                                  <>
-                                    <Check className="w-4 h-4 text-[#86EFAC]" />
-                                    Copiado!
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="w-4 h-4" />
-                                    Copiar
-                                  </>
-                                )}
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
-                        {activeOrder.paymentData.ticketUrl && (
-                          <a
-                            href={activeOrder.paymentData.ticketUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0E9AA7] hover:underline"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                            <span>Abrir QR Code em nova aba</span>
-                          </a>
-                        )}
-
-                        <div className="flex items-center justify-center gap-2 text-xs text-[#64748B]">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0E9AA7]" />
-                          <span>
-                            Verificando confirmação bancária automaticamente...
-                          </span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* PASSO 3: CONFIRMAÇÃO */}
-                {step === "success" && activeOrder && (
-                  <div className="bg-white rounded-2xl border border-[#BBF7D0] p-6 sm:p-8 space-y-6 text-center">
-                    <div className="w-16 h-16 rounded-full bg-[#DCFCE7] text-[#15803D] flex items-center justify-center mx-auto">
-                      <CheckCircle2 className="w-9 h-9" />
-                    </div>
-
-                    <div className="space-y-2">
                       <span className="inline-block bg-[#DCFCE7] text-[#15803D] text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full">
-                        Pagamento Aprovado
+                        Pedido #{sentResult.order.id} Pronto!
                       </span>
-                      <h3 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0B2545]">
-                        Pedido Confirmado!
+                      <h3 className="font-display text-2xl font-extrabold text-[#0B2545]">
+                        Finalize agora no nosso WhatsApp
                       </h3>
-                      <p className="text-sm text-[#475569]">
-                        Código do pedido:{" "}
-                        <strong className="text-[#0B2545] text-base">
-                          #{activeOrder.id}
+                      <p className="text-sm text-[#475569] max-w-md">
+                        Caso a janela do WhatsApp não tenha aberto sozinha,
+                        toque no botão verde abaixo para enviar seu pedido para{" "}
+                        <strong className="text-[#0B2545]">
+                          {STORE_CONFIG.whatsappDisplay}
                         </strong>
-                      </p>
-                    </div>
-
-                    <div className="bg-[#FAF7F2] rounded-2xl border border-[#E7E1D7] p-4 text-left text-sm space-y-2">
-                      <p className="font-bold text-[#0B2545]">
-                        Entrega para {activeOrder.customer.name || "Cliente"}
-                      </p>
-                      <p className="text-[#475569] text-xs leading-relaxed">
-                        {[
-                          [
-                            activeOrder.address.street,
-                            activeOrder.address.number,
-                          ]
-                            .filter(Boolean)
-                            .join(", "),
-                          activeOrder.address.complement,
-                          activeOrder.address.neighborhood,
-                          [
-                            activeOrder.address.city,
-                            activeOrder.address.state,
-                          ]
-                            .filter(Boolean)
-                            .join("/"),
-                          activeOrder.address.cep
-                            ? `CEP ${activeOrder.address.cep}`
-                            : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" • ") || "Endereço a confirmar no atendimento"}
-                      </p>
-                      <p className="text-xs font-semibold text-[#15803D]">
-                        Modalidade: {activeOrder.pricing.shippingLabel} (
-                        {activeOrder.pricing.shippingEta})
+                        .
                       </p>
                     </div>
 
                     <div className="flex flex-col sm:flex-row gap-3">
                       <a
-                        href={waReceiptUrl}
+                        href={sentResult.whatsappUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex-1 inline-flex items-center justify-center gap-2 bg-[#16A34A] hover:bg-[#15803D] text-white font-bold py-3.5 px-5 rounded-xl text-sm"
+                        className="flex-1 inline-flex items-center justify-center gap-2 bg-[#16A34A] hover:bg-[#15803D] text-white font-bold py-4 px-5 rounded-xl text-base shadow-lg shadow-[#16A34A]/25"
                       >
-                        <MessageCircle className="w-4 h-4" />
-                        <span>Enviar Comprovante no WhatsApp</span>
+                        <MessageCircle className="w-5 h-5" />
+                        <span>Abrir Conversa no WhatsApp</span>
+                        <ExternalLink className="w-4 h-4" />
                       </a>
+
                       <button
                         type="button"
-                        onClick={handleClose}
-                        className="flex-1 inline-flex items-center justify-center bg-[#0B2545] hover:bg-[#133866] text-white font-bold py-3.5 px-5 rounded-xl text-sm cursor-pointer"
+                        onClick={handleCopyMessage}
+                        className="inline-flex items-center justify-center gap-2 bg-[#FAF7F2] hover:bg-[#E2E8F0] border border-[#CBD5E1] text-[#0B2545] font-bold py-4 px-4 rounded-xl text-sm cursor-pointer"
                       >
-                        Continuar Comprando
+                        {copiedMsg ? (
+                          <>
+                            <Check className="w-4 h-4 text-[#15803D]" />
+                            <span>Copiado!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-4 h-4" />
+                            <span>Copiar Resumo</span>
+                          </>
+                        )}
                       </button>
                     </div>
+
+                    <div className="bg-[#FAF7F2] border border-[#E7E1D7] rounded-2xl p-4 space-y-1.5">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+                        Prévia da mensagem do pedido:
+                      </p>
+                      <pre className="text-xs text-[#334155] whitespace-pre-wrap font-sans leading-relaxed max-h-52 overflow-y-auto">
+                        {sentResult.whatsappMessage}
+                      </pre>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleFinishAndClear}
+                      className="w-full bg-[#0B2545] hover:bg-[#133866] text-white font-bold py-3.5 px-5 rounded-xl text-sm cursor-pointer"
+                    >
+                      Limpar Carrinho e Voltar à Loja
+                    </button>
                   </div>
                 )}
               </div>
@@ -956,8 +689,7 @@ export function CheckoutModal({ misticPayConfigured }: CheckoutModalProps) {
                   ))}
                 </div>
 
-                {/* Cupom no Checkout */}
-                {step !== "success" && !activeOrder && (
+                {step === "form" && (
                   <div className="pt-2 border-t border-[#F1ECE3]">
                     {couponCode ? (
                       <div className="flex items-center justify-between text-xs font-bold text-[#15803D] bg-[#DCFCE7] px-3 py-2 rounded-xl">
@@ -979,7 +711,7 @@ export function CheckoutModal({ misticPayConfigured }: CheckoutModalProps) {
                             value={couponInput}
                             onChange={(e) => setCouponInput(e.target.value)}
                             placeholder="Cupom (ex: NATAL10)"
-                            className="w-full pl-8 pr-2 py-2 rounded-xl border border-[#E2E8F0] text-xs uppercase focus:outline-none focus:border-[#0E9AA7]"
+                            className="w-full pl-8 pr-2 py-2 rounded-xl border border-[#E2E8F0] text-xs uppercase focus:outline-none focus:border-[#16A34A]"
                           />
                         </div>
                         <button

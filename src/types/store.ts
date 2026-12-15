@@ -80,7 +80,7 @@ export interface ShippingOption {
   price: number;
 }
 
-export type PaymentMethod = "pix";
+export type PaymentMethod = "whatsapp" | "pix";
 
 export type OrderStatus =
   | "pending"
@@ -134,12 +134,9 @@ export interface OrderPricingBreakdown {
 }
 
 export interface OrderPaymentData {
-  provider?: "misticpay";
-  qrCode?: string;
-  qrCodeBase64?: string;
-  ticketUrl?: string;
-  mpPaymentId?: string;
-  expiresAt?: string;
+  provider?: "whatsapp";
+  whatsappUrl?: string;
+  notes?: string;
 }
 
 export interface OrderTrackingMeta {
@@ -156,7 +153,7 @@ export interface Order {
   status: OrderStatus;
   fulfillmentStatus?: FulfillmentStatus;
   trackingCode?: string;
-  mode: "misticpay";
+  mode: "whatsapp";
   paymentMethod: PaymentMethod;
   totalCents?: number;
   mpPaymentId?: string;

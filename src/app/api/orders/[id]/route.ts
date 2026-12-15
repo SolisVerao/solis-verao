@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { getRequestGeo } from "@/lib/geo";
 import {
-  syncOrderWithMisticPay,
+  getPublicOrderById,
   toPublicOrderStatus,
 } from "@/lib/order-sync";
 
@@ -9,11 +8,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  request: Request,
+  _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const order = await syncOrderWithMisticPay(id, getRequestGeo(request));
+  const order = await getPublicOrderById(id);
 
   if (!order) {
     return NextResponse.json(

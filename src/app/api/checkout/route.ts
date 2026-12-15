@@ -1,14 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { recordPurchaseApproved } from "@/lib/analytics-store";
-import { isMisticPayConfigured } from "@/lib/env";
-import { getRequestGeo } from "@/lib/geo";
-import {
-  createMisticPayPixPayment,
-  MisticPayApiError,
-} from "@/lib/misticpay";
 import { generateOrderId, saveOrder } from "@/lib/order-store";
 import { calculateOrderTotals } from "@/lib/pricing";
+import { buildOrderWhatsAppMessage, buildWhatsAppUrl } from "@/lib/whatsapp";
 import type { Order, OrderPaymentData } from "@/types/store";
 
 export const runtime = "nodejs";
@@ -26,7 +20,7 @@ const CheckoutSchema = z.object({
     .min(1, "Adicione ao menos 1 produto ao carrinho."),
   couponCode: z.string().max(32).nullable().optional(),
   shippingMethodId: z.enum(["free", "pac", "sedex", "pickup"]).optional(),
-  paymentMethod: z.literal("pix").optional().default("pix"),
+  notes: z.string().trim().max(300).optional().default(""),
   customer: z
     .object({
       name: z.string().trim().optional().default(""),
@@ -70,16 +64,6 @@ const CheckoutSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    if (!isMisticPayConfigured()) {
-      return NextResponse.json(
-        {
-          error:
-            "Pagamento Pix ainda não está ativo: configure MISTICPAY_CLIENT_ID e MISTICPAY_CLIENT_SECRET nas variáveis de ambiente da Netlify.",
-        },
-        { status: 503 }
-      );
-    }
-
     const rawBody = await request.json().catch(() => ({}));
     const parsed = CheckoutSchema.safeParse(rawBody);
 
@@ -87,7 +71,7 @@ export async function POST(request: Request) {
       const firstIssue = parsed.error.issues[0];
       return NextResponse.json(
         {
-          error: firstIssue?.message || "Dados do checkout inválidos.",
+          error: firstIssue?.message || "Dados do pedido inválidos.",
           issues: parsed.error.issues,
         },
         { status: 400 }
@@ -95,6 +79,13 @@ export async function POST(request: Request) {
     }
 
     const input = parsed.data;
+    if (!input.customer.name.trim()) {
+      return NextResponse.json(
+        { error: "Informe seu nome completo para enviar o pedido no WhatsApp." },
+        { status: 400 }
+      );
+    }
+
     const calc = calculateOrderTotals({
       items: input.items,
       couponCode: input.couponCode,
@@ -110,10 +101,9 @@ export async function POST(request: Request) {
       id: orderId,
       status: "pending",
       fulfillmentStatus: "aguardando",
-      mode: "misticpay",
-      paymentMethod: "pix",
+      mode: "whatsapp",
+      paymentMethod: "whatsapp",
       totalCents: calc.pricing.totalCents,
-      mpStatus: "PENDENTE",
       customer: {
         name: input.customer.name,
         email: input.customer.email,
@@ -137,45 +127,27 @@ export async function POST(request: Request) {
       updatedAt: now,
     };
 
-    const misticPix = await createMisticPayPixPayment(baseOrder);
-    baseOrder.status = misticPix.status;
-    baseOrder.mpPaymentId = misticPix.transactionId;
-    baseOrder.mpStatus = misticPix.rawStatus;
-    if (misticPix.status === "approved") {
-      baseOrder.paidAt = now;
-    }
+    const whatsappMessage = buildOrderWhatsAppMessage(baseOrder, input.notes);
+    const whatsappUrl = buildWhatsAppUrl(whatsappMessage);
 
     const paymentData: OrderPaymentData = {
-      provider: "misticpay",
-      mpPaymentId: misticPix.transactionId,
-      qrCode: misticPix.qrCode,
-      qrCodeBase64: misticPix.qrCodeBase64,
-      ticketUrl: misticPix.ticketUrl,
-      expiresAt: misticPix.expiresAt,
+      provider: "whatsapp",
+      whatsappUrl,
+      notes: input.notes || undefined,
     };
 
     baseOrder.paymentData = paymentData;
     await saveOrder(baseOrder);
 
-    if (baseOrder.status === "approved") {
-      await recordPurchaseApproved(baseOrder, getRequestGeo(request));
-    }
-
     return NextResponse.json({
       order: baseOrder,
       mode: baseOrder.mode,
-      paymentData,
+      whatsappUrl,
+      whatsappMessage,
     });
   } catch (err) {
-    if (err instanceof MisticPayApiError) {
-      const httpStatus = err.status >= 400 && err.status < 500 ? 400 : 502;
-      return NextResponse.json(
-        { error: err.safeClientMessage },
-        { status: httpStatus }
-      );
-    }
     const message =
-      err instanceof Error ? err.message : "Erro interno ao processar checkout.";
+      err instanceof Error ? err.message : "Erro interno ao montar pedido.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

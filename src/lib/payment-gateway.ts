@@ -1,20 +1,18 @@
-import { isMisticPayConfigured } from "@/lib/env";
-
-export type PaymentGatewayMode = "misticpay" | "unconfigured";
-export type AdminPaymentMode = "misticpay" | "unconfigured";
+export type PaymentGatewayMode = "whatsapp";
+export type AdminPaymentMode = "whatsapp";
 
 export function getActivePaymentGateway(): PaymentGatewayMode {
-  return isMisticPayConfigured() ? "misticpay" : "unconfigured";
+  return "whatsapp";
 }
 
 export function isLivePaymentConfigured(): boolean {
-  return isMisticPayConfigured();
+  return true;
 }
 
 export function isRealOrderMode(mode: string): boolean {
-  return mode === "misticpay";
+  return mode === "whatsapp";
 }
 
 export function getAdminPaymentMode(): AdminPaymentMode {
-  return isMisticPayConfigured() ? "misticpay" : "unconfigured";
+  return "whatsapp";
 }

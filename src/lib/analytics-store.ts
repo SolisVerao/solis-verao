@@ -535,7 +535,7 @@ export function buildAnalyticsDashboard(
     }
   }
 
-  // Contabilizar apenas vendas reais aprovadas (MisticPay)
+  // Contabilizar apenas vendas reais aprovadas (WhatsApp)
   const revenueApproved = approvedOrders.reduce(
     (sum, o) => sum + Number(o.pricing?.total || 0),
     0
@@ -793,15 +793,19 @@ export function buildAnalyticsDashboard(
     })
     .sort((a, b) => b.sessions - a.sessions);
 
-  const methodConfigs = [{ method: "pix", label: "Pix MisticPay (-5%)" }];
+  const methodConfigs = [{ method: "whatsapp", label: "WhatsApp (Pix -5%)" }];
 
   const paymentMethods = methodConfigs.map((cfg) => {
-    const matching = realOrders.filter((o) => o.paymentMethod === cfg.method);
+    const matching = realOrders.filter(
+      (o) => o.paymentMethod === cfg.method || cfg.method === "whatsapp"
+    );
     const matchingApproved = matching.filter((o) => o.status === "approved");
     return {
       method: cfg.method,
       label: cfg.label,
-      selections: paymentClickMap.get(cfg.method) ?? 0,
+      selections:
+        (paymentClickMap.get(cfg.method) ?? 0) +
+        (paymentClickMap.get("pix") ?? 0),
       orders: matching.length,
       approvedOrders: matchingApproved.length,
       revenue: Number(

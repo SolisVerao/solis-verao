@@ -11,12 +11,12 @@ import {
 import { STORE_CONFIG } from "@/data/store";
 import { formatBRL } from "@/lib/format";
 import {
-  syncOrderWithMisticPay,
+  getPublicOrderById,
   toPublicOrderStatus,
 } from "@/lib/order-sync";
 
 export async function CheckoutReturnView({ orderId }: { orderId: string }) {
-  const syncedOrder = orderId ? await syncOrderWithMisticPay(orderId) : null;
+  const syncedOrder = orderId ? await getPublicOrderById(orderId) : null;
   const order = syncedOrder ? toPublicOrderStatus(syncedOrder) : null;
 
   if (!order) {
@@ -199,15 +199,15 @@ export async function CheckoutReturnView({ orderId }: { orderId: string }) {
           </p>
         </div>
 
-        {order.paymentData?.ticketUrl && (
+        {order.paymentData?.whatsappUrl && (
           <a
-            href={order.paymentData.ticketUrl}
+            href={order.paymentData.whatsappUrl}
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center justify-center gap-2 bg-[#16A34A] hover:bg-[#15803D] text-white font-bold py-3 px-5 rounded-xl text-sm"
           >
-            <ExternalLink className="w-4 h-4" />
-            <span>Abrir Guia de Pagamento</span>
+            <MessageCircle className="w-4 h-4" />
+            <span>Reabrir Pedido no WhatsApp</span>
           </a>
         )}
 

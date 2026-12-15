@@ -21,9 +21,10 @@ export function HeroSection() {
             </h1>
 
             <p className="text-base sm:text-lg text-[#475569] leading-relaxed max-w-lg">
-              Não fique de fora — todo o site pela metade do preço,{" "}
-              <strong className="text-[#15803D]">+5% no Pix</strong> e envio
-              rápido para chegar antes das festas.
+              Não fique de fora — monte seu carrinho com{" "}
+              <strong className="text-[#15803D]">+5% no Pix</strong> e finalize
+              com atendimento rápido direto no nosso WhatsApp{" "}
+              <strong className="text-[#0B2545]">(11) 96440-9573</strong>.
             </p>
 
             <div className="flex flex-col sm:flex-row gap-3 pt-1">

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ShoppingBag } from "lucide-react";
+import { MessageCircle, ShoppingBag } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { formatBRL } from "@/lib/format";
 
@@ -38,10 +38,10 @@ export function MobileStickyBar() {
         <button
           type="button"
           onClick={() => setIsCheckoutOpen(true)}
-          className="inline-flex items-center gap-1.5 bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-sm px-5 py-3 rounded-xl shadow-md cursor-pointer"
+          className="inline-flex items-center gap-1.5 bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm px-5 py-3 rounded-xl shadow-md cursor-pointer"
         >
-          <span>Finalizar</span>
-          <ArrowRight className="w-4 h-4" />
+          <MessageCircle className="w-4 h-4" />
+          <span>Pedir no WhatsApp</span>
         </button>
       </div>
     </div>

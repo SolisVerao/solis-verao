@@ -32,8 +32,7 @@ function normalizeOrder(order: Order): Order {
     order.totalCents ??
     order.pricing?.totalCents ??
     Math.round(Number(order.pricing?.total || 0) * 100);
-  const mpPaymentId =
-    order.mpPaymentId || order.paymentData?.mpPaymentId || "";
+  const mpPaymentId = order.mpPaymentId || "";
 
   return {
     ...order,
@@ -53,7 +52,13 @@ export function isPersistentStoreConfigured(): boolean {
 }
 
 export function generateOrderId(): string {
-  return crypto.randomUUID();
+  const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const bytes = crypto.randomBytes(6);
+  let suffix = "";
+  for (let i = 0; i < 6; i++) {
+    suffix += alphabet[bytes[i] % alphabet.length];
+  }
+  return `SV-${suffix}`;
 }
 
 export async function saveOrder(order: Order): Promise<Order> {
@@ -152,10 +157,6 @@ export async function applyPaymentStatusUpdate(params: {
       paidAt: effectivePaidAt || undefined,
       lastMpSyncAt: nowIso,
       updatedAt: nowIso,
-      paymentData: {
-        ...current.paymentData,
-        mpPaymentId: params.mpPaymentId || current.paymentData?.mpPaymentId,
-      },
     };
 
     if (params.nextStatus === "approved") {
@@ -270,7 +271,7 @@ export async function clearOrders(
   const demoKeys: string[] = [];
   await mapWithConcurrency(keys, 20, async (key) => {
     const order = await store.getJson<Order>(key);
-    if (order && (order.mode as string) !== "misticpay") {
+    if (order && (order.mode as string) !== "whatsapp") {
       demoKeys.push(key);
     }
   });

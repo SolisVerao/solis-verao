@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   CheckCircle2,
+  MessageCircle,
   Minus,
   Plus,
   QrCode,
@@ -10,7 +11,6 @@ import {
   Star,
   Truck,
   X,
-  Zap,
 } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { STORE_CONFIG } from "@/data/store";
@@ -307,10 +307,10 @@ export function ProductQuickViewModal() {
                 onClick={() =>
                   buyNow(quickViewProduct.id, variant?.id, quantity)
                 }
-                className="flex-1 inline-flex items-center justify-center gap-2 bg-[#F97316] hover:bg-[#EA580C] text-white font-bold py-3.5 px-5 rounded-xl shadow-lg shadow-[#F97316]/25 transition-all cursor-pointer"
+                className="flex-1 inline-flex items-center justify-center gap-2 bg-[#16A34A] hover:bg-[#15803D] text-white font-bold py-3.5 px-5 rounded-xl shadow-lg shadow-[#16A34A]/25 transition-all cursor-pointer"
               >
-                <Zap className="w-4 h-4" />
-                <span>Comprar Agora</span>
+                <MessageCircle className="w-4 h-4" />
+                <span>Pedir no WhatsApp</span>
               </button>
               <button
                 type="button"
@@ -330,7 +330,8 @@ export function ProductQuickViewModal() {
             <div className="flex items-center gap-2 text-xs text-[#64748B]">
               <ShieldCheck className="w-4 h-4 text-[#15803D]" />
               <span>
-                Pagamento 100% seguro via Pix com 5% OFF e aprovação imediata.
+                Finalize direto no nosso WhatsApp oficial{" "}
+                {STORE_CONFIG.whatsappDisplay} • +5% OFF no Pix.
               </span>
             </div>
           </div>

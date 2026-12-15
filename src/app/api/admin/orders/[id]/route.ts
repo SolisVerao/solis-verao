@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyAdminPassword } from "@/lib/admin-auth";
+import { recordPurchaseApproved } from "@/lib/analytics-store";
 import { getOrderById, updateOrder } from "@/lib/order-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const PatchOrderSchema = z.object({
+  status: z.enum(["pending", "approved", "cancelled", "refunded"]).optional(),
   fulfillmentStatus: z.enum(["aguardando", "enviado", "entregue"]).optional(),
   trackingCode: z.string().trim().max(64).optional(),
 });
@@ -44,8 +46,13 @@ export async function PATCH(
       );
     }
 
+    const nowIso = new Date().toISOString();
     const updated = await updateOrder(id, (order) => ({
       ...order,
+      ...(parsed.data.status !== undefined ? { status: parsed.data.status } : {}),
+      ...(parsed.data.status === "approved"
+        ? { paidAt: order.paidAt || nowIso }
+        : {}),
       ...(parsed.data.fulfillmentStatus !== undefined
         ? { fulfillmentStatus: parsed.data.fulfillmentStatus }
         : {}),
@@ -53,6 +60,14 @@ export async function PATCH(
         ? { trackingCode: parsed.data.trackingCode }
         : {}),
     }));
+
+    if (
+      updated &&
+      parsed.data.status === "approved" &&
+      existing.status !== "approved"
+    ) {
+      await recordPurchaseApproved(updated);
+    }
 
     return NextResponse.json({ order: updated });
   } catch (err) {

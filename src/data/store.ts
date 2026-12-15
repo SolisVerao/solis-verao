@@ -6,7 +6,8 @@ export const STORE_CONFIG = {
   cnpj: "48.392.104/0001-72",
   slogan: "Aproveite o verão com mais conforto, praticidade e diversão!",
   supportEmail: "atendimento@solisverao.com.br",
-  whatsappNumber: "5511999999999",
+  whatsappNumber: "5511964409573",
+  whatsappDisplay: "(11) 96440-9573",
   freeShippingThreshold: 199,
   pixDiscountRate: 0.05,
   maxInterestFreeInstallments: 6,
@@ -119,9 +120,9 @@ export const FAQS: FaqItem[] = [
   },
   {
     id: "faq-pagamento",
-    question: "Quais formas de pagamento aceitam?",
+    question: "Como funciona a finalização e o pagamento?",
     answer:
-      "Aceitamos pagamento via Pix com 5% OFF extra e aprovação instantânea na hora.",
+      "Você escolhe os produtos no carrinho e finaliza direto no nosso WhatsApp oficial (11) 96440-9573 com um atendente, garantindo 5% OFF extra no Pix e confirmação rápida.",
   },
   {
     id: "faq-frete",

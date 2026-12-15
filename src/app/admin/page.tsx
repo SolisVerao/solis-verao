@@ -42,7 +42,7 @@ import type {
 import type { FulfillmentStatus, Order } from "@/types/store";
 
 interface AdminMeta {
-  paymentMode: "misticpay" | "unconfigured";
+  paymentMode: "whatsapp";
   storeBackend?: "netlify-blobs" | "local-json";
   persistentStore: boolean;
   isDefaultPassword: boolean;
@@ -428,6 +428,41 @@ export default function AdminDashboardPage() {
     }
   };
 
+  const handleUpdateOrderStatus = async (
+    orderId: string,
+    nextStatus: Order["status"]
+  ) => {
+    if (!activePassword) return;
+    setSavingId(orderId);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/admin/orders/${orderId}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-password": activePassword,
+        },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        throw new Error(
+          (typeof data?.error === "string" && data.error) ||
+            "Erro ao atualizar status do pedido."
+        );
+      }
+      await fetchAllData(activePassword, range);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Erro ao atualizar status do pedido."
+      );
+    } finally {
+      setSavingId(null);
+    }
+  };
+
   const sortedProducts = useMemo<ProductAnalyticsRow[]>(() => {
     if (!dashboard) return [];
     const q = productSearch.trim().toLowerCase();
@@ -453,8 +488,8 @@ export default function AdminDashboardPage() {
   }, [dashboard, eventGroupFilter]);
 
   const orderStats = useMemo(() => {
-    const realOrders = orders.filter((o) => (o.mode as string) === "misticpay");
-    const demoOrders = orders.filter((o) => (o.mode as string) !== "misticpay");
+    const realOrders = orders.filter((o) => (o.mode as string) === "whatsapp");
+    const demoOrders = orders.filter((o) => (o.mode as string) !== "whatsapp");
     const approved = realOrders.filter((o) => o.status === "approved");
     const pending = realOrders.filter((o) => o.status === "pending");
     const revenue = approved.reduce((sum, o) => sum + o.pricing.total, 0);
@@ -469,9 +504,9 @@ export default function AdminDashboardPage() {
 
   const filteredOrders = useMemo(() => {
     if (orderFilter === "demo") {
-      return orders.filter((o) => (o.mode as string) !== "misticpay");
+      return orders.filter((o) => (o.mode as string) !== "whatsapp");
     }
-    const realOrders = orders.filter((o) => (o.mode as string) === "misticpay");
+    const realOrders = orders.filter((o) => (o.mode as string) === "whatsapp");
     return realOrders.filter((o) => {
       if (orderFilter === "approved") return o.status === "approved";
       if (orderFilter === "pending") return o.status === "pending";
@@ -578,17 +613,9 @@ export default function AdminDashboardPage() {
             </h1>
             {meta && (
               <div className="hidden xl:flex items-center gap-1.5 text-[11px] font-semibold">
-                <span
-                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border ${
-                    meta.paymentMode === "misticpay"
-                      ? "bg-[#DCFCE7] text-[#15803D] border-[#BBF7D0]"
-                      : "bg-amber-50 text-amber-800 border-amber-200"
-                  }`}
-                >
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border bg-[#DCFCE7] text-[#15803D] border-[#BBF7D0]">
                   <ShieldCheck className="w-3 h-3" />
-                  {meta.paymentMode === "misticpay"
-                    ? "MisticPay Pix Ativo"
-                    : "MisticPay Aguardando Chaves"}
+                  WhatsApp (11) 96440-9573
                 </span>
                 <span
                   className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border ${
@@ -692,7 +719,7 @@ export default function AdminDashboardPage() {
                 type="button"
                 onClick={() => setConfirmClear(true)}
                 className="inline-flex items-center gap-1 text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 px-2.5 py-2 rounded-xl text-xs font-bold cursor-pointer"
-                title="Zerar eventos de cliques e pedidos antigos de teste — vendas reais MisticPay não são apagadas"
+                title="Zerar eventos de cliques e pedidos antigos de teste — pedidos WhatsApp não são apagados"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span className="hidden lg:inline">Zerar Testes</span>
@@ -749,19 +776,6 @@ export default function AdminDashboardPage() {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
-        {meta?.paymentMode === "unconfigured" && (
-          <div className="bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm px-4 py-3 rounded-2xl flex items-start gap-2.5">
-            <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-            <p>
-              <strong>MisticPay aguardando chaves:</strong> visitas, cliques e
-              cliques por produto já estão sendo medidos em tempo real; para
-              liberar o Pix e somar <strong>Vendas Pagas</strong> e{" "}
-              <strong>Faturamento</strong>, cadastre{" "}
-              <code>MISTICPAY_CLIENT_ID</code> e{" "}
-              <code>MISTICPAY_CLIENT_SECRET</code> na Netlify.
-            </p>
-          </div>
-        )}
         {errorMsg && (
           <div className="bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3 rounded-2xl">
             {errorMsg}
@@ -834,11 +848,9 @@ export default function AdminDashboardPage() {
                   {ov.ordersApproved}
                 </p>
                 <p className="text-[11px] text-[#64748B] tabular-nums">
-                  {meta?.paymentMode === "unconfigured" && ov.ordersTotal === 0
-                    ? ov.demoOrdersCount > 0
-                      ? `${ov.demoOrdersCount} teste(s) antigos ignorado(s)`
-                      : "Aguardando chaves MisticPay"
-                    : `${ov.ordersTotal} pedidos reais (${ov.ordersPending} pendentes)`}
+                  {ov.ordersTotal === 0
+                    ? "Nenhum pedido enviado ainda"
+                    : `${ov.ordersTotal} pedido(s) WhatsApp (${ov.ordersPending} aguardando)`}
                 </p>
               </div>
 
@@ -1480,9 +1492,9 @@ export default function AdminDashboardPage() {
                             {badge.label}
                           </span>
                           <span className="text-xs font-semibold text-[#64748B] uppercase">
-                            Pix MisticPay
+                            Pedido WhatsApp
                           </span>
-                          {(order.mode as string) !== "misticpay" && (
+                          {(order.mode as string) !== "whatsapp" && (
                             <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
                               TESTE / DEMO (fora do faturamento)
                             </span>
@@ -1578,7 +1590,37 @@ export default function AdminDashboardPage() {
                         </div>
 
                         <div className="lg:col-span-3 space-y-2.5 bg-[#FAF7F2] p-3.5 rounded-xl border border-[#E7E1D7]">
-                          <p className="text-xs font-bold text-[#0B2545] flex items-center gap-1.5">
+                          <p className="text-xs font-bold text-[#0B2545]">
+                            Confirmação de Pagamento
+                          </p>
+                          <div className="flex gap-1.5">
+                            {order.status !== "approved" && (
+                              <button
+                                type="button"
+                                disabled={savingId === order.id}
+                                onClick={() =>
+                                  handleUpdateOrderStatus(order.id, "approved")
+                                }
+                                className="flex-1 bg-[#16A34A] hover:bg-[#15803D] disabled:opacity-60 text-white text-[11px] font-bold py-2 px-2.5 rounded-lg cursor-pointer"
+                              >
+                                Confirmar Pago
+                              </button>
+                            )}
+                            {order.status === "pending" && (
+                              <button
+                                type="button"
+                                disabled={savingId === order.id}
+                                onClick={() =>
+                                  handleUpdateOrderStatus(order.id, "cancelled")
+                                }
+                                className="bg-red-50 hover:bg-red-100 border border-red-200 disabled:opacity-60 text-red-700 text-[11px] font-bold py-2 px-2.5 rounded-lg cursor-pointer"
+                              >
+                                Cancelar
+                              </button>
+                            )}
+                          </div>
+
+                          <p className="text-xs font-bold text-[#0B2545] flex items-center gap-1.5 pt-1 border-t border-[#E7E1D7]">
                             <Truck className="w-3.5 h-3.5 text-[#0E9AA7]" />
                             Status do Envio
                           </p>

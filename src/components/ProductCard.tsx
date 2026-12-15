@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Star } from "lucide-react";
+import { MessageCircle, ShoppingBag, Star } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { STORE_CONFIG } from "@/data/store";
 import { trackEvent } from "@/lib/analytics-client";
@@ -31,7 +31,6 @@ export function ProductCard({ product }: ProductCardProps) {
     product.compareAtPrice + (selectedVariant?.priceDelta ?? 0) * 2
   );
   const pixPrice = unitPrice * (1 - STORE_CONFIG.pixDiscountRate);
-  const installmentVal = unitPrice / STORE_CONFIG.maxInterestFreeInstallments;
   const discountPct = calcDiscountPercent(unitPrice, compareAtPrice);
 
   return (
@@ -127,31 +126,37 @@ export function ProductCard({ product }: ProductCardProps) {
             </div>
             <p className="text-xs text-[#64748B] mt-0.5 tabular-nums">
               <span className="font-bold text-[#15803D]">
-                {formatBRL(pixPrice)} no Pix
-              </span>{" "}
-              • {STORE_CONFIG.maxInterestFreeInstallments}x de{" "}
-              {formatBRL(installmentVal)}
+                {formatBRL(pixPrice)} no Pix (-5%)
+              </span>
+              {product.freeShipping && (
+                <span className="font-semibold text-[#0E9AA7]">
+                  {" "}
+                  • Frete Grátis
+                </span>
+              )}
             </p>
           </div>
 
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => buyNow(product.id, selectedVariant?.id, 1)}
-              className="flex-1 bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-sm py-2.5 px-3 rounded-xl shadow-xs transition-colors cursor-pointer"
+              onClick={() =>
+                addItem(product.id, selectedVariant?.id, 1, { openCart: true })
+              }
+              className="flex-1 inline-flex items-center justify-center gap-1.5 bg-[#0B2545] hover:bg-[#133866] text-white font-bold text-xs sm:text-sm py-2.5 px-3 rounded-xl shadow-xs transition-colors cursor-pointer"
             >
-              Comprar Agora
+              <ShoppingBag className="w-4 h-4 shrink-0" />
+              <span>Adicionar</span>
             </button>
             <button
               type="button"
-              onClick={() =>
-                addItem(product.id, selectedVariant?.id, 1, { openCart: false })
-              }
-              aria-label={`Adicionar ${product.shortName} ao carrinho`}
-              title="Adicionar ao carrinho"
-              className="w-11 shrink-0 inline-flex items-center justify-center bg-[#FAF7F2] hover:bg-[#E0F2FE] text-[#0B2545] hover:text-[#0369A1] border border-[#E2E8F0] hover:border-[#7DD3FC] rounded-xl transition-colors cursor-pointer"
+              onClick={() => buyNow(product.id, selectedVariant?.id, 1)}
+              aria-label={`Pedir ${product.shortName} no WhatsApp`}
+              title="Pedir agora no WhatsApp"
+              className="inline-flex items-center justify-center gap-1.5 bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs sm:text-sm py-2.5 px-3.5 rounded-xl shadow-xs transition-colors cursor-pointer shrink-0"
             >
-              <Plus className="w-4 h-4" />
+              <MessageCircle className="w-4 h-4" />
+              <span>WhatsApp</span>
             </button>
           </div>
         </div>

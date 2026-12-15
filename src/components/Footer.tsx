@@ -39,7 +39,7 @@ export function Footer() {
               className="inline-flex items-center gap-2 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors"
             >
               <MessageCircle className="w-4 h-4" />
-              <span>Atendimento via WhatsApp</span>
+              <span>WhatsApp {STORE_CONFIG.whatsappDisplay}</span>
             </a>
           </div>
 
@@ -80,10 +80,10 @@ export function Footer() {
                 Pix (5% OFF)
               </span>
               <span className="bg-white/10 border border-white/15 px-3 py-1.5 rounded-lg">
-                Aprovação na Hora
+                Pedido via WhatsApp
               </span>
               <span className="bg-white/10 border border-white/15 px-3 py-1.5 rounded-lg">
-                Pagamento Seguro
+                Compra Segura
               </span>
             </div>
           </div>

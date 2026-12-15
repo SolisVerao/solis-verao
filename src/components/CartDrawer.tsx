@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
+  MessageCircle,
   Minus,
   Plus,
   ShoppingBag,
@@ -385,11 +386,18 @@ export function CartDrawer() {
             <button
               type="button"
               onClick={handleCheckout}
-              className="w-full inline-flex items-center justify-center gap-2 bg-[#F97316] hover:bg-[#EA580C] text-white font-bold py-4 px-6 rounded-xl text-base shadow-lg shadow-[#F97316]/25 transition-all cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 bg-[#16A34A] hover:bg-[#15803D] text-white font-bold py-4 px-6 rounded-xl text-base shadow-lg shadow-[#16A34A]/25 transition-all cursor-pointer"
             >
-              <span>Finalizar Compra Agora</span>
+              <MessageCircle className="w-5 h-5" />
+              <span>Finalizar Pedido no WhatsApp</span>
               <ArrowRight className="w-5 h-5" />
             </button>
+            <p className="text-[11px] text-center text-[#64748B]">
+              Atendimento direto pelo WhatsApp{" "}
+              <strong className="text-[#0B2545]">
+                {STORE_CONFIG.whatsappDisplay}
+              </strong>
+            </p>
           </div>
         )}
       </div>

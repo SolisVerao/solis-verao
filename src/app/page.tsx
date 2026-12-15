@@ -15,13 +15,11 @@ import { ProductQuickViewModal } from "@/components/ProductQuickViewModal";
 import { ReviewsSection } from "@/components/ReviewsSection";
 import { ToastContainer } from "@/components/ToastContainer";
 import { TrustStrip } from "@/components/TrustStrip";
-import { isMisticPayConfigured } from "@/lib/env";
+import { WhatsAppFloatingButton } from "@/components/WhatsAppFloatingButton";
 
 export const dynamic = "force-dynamic";
 
 export default function HomePage() {
-  const misticPayConfigured = isMisticPayConfigured();
-
   return (
     <div className="min-h-screen flex flex-col">
       <AnnouncementBar />
@@ -41,9 +39,10 @@ export default function HomePage() {
       {/* Overlays e Fluxos de Conversão */}
       <AnalyticsTracker />
       <CartDrawer />
-      <CheckoutModal misticPayConfigured={misticPayConfigured} />
+      <CheckoutModal />
       <ProductQuickViewModal />
       <MobileStickyBar />
+      <WhatsAppFloatingButton />
       <ToastContainer />
     </div>
   );

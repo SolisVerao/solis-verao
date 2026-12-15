@@ -1,17 +1,17 @@
-import { QrCode, RotateCcw, Truck, Zap } from "lucide-react";
+import { MessageCircle, QrCode, RotateCcw, Truck } from "lucide-react";
 
 const TRUST_ITEMS = [
   {
     icon: QrCode,
     title: "5% OFF no Pix",
-    subtitle: "Aprovação na hora",
+    subtitle: "Desconto garantido no pedido",
     tone: "text-[#15803D] bg-[#DCFCE7]",
   },
   {
-    icon: Zap,
-    title: "Envio Imediato",
-    subtitle: "Despacho prioritário",
-    tone: "text-[#0284C7] bg-[#E0F2FE]",
+    icon: MessageCircle,
+    title: "Pedido pelo WhatsApp",
+    subtitle: "Atendimento rápido e direto",
+    tone: "text-[#15803D] bg-[#DCFCE7]",
   },
   {
     icon: Truck,

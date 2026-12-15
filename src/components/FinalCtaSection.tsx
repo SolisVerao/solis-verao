@@ -18,9 +18,11 @@ export function FinalCtaSection() {
             Natal e Réveillon garantido com 50% OFF — não fique de fora!
           </h2>
           <p className="text-sm sm:text-base text-white/85 max-w-xl mx-auto">
-            Garanta agora com{" "}
+            Monte seu carrinho com{" "}
             <strong className="text-[#BBF7D0]">+5% OFF no Pix</strong> e
-            aprovação na hora antes que o lote acabe.
+            finalize direto no nosso WhatsApp{" "}
+            <strong className="text-white">(11) 96440-9573</strong> antes que o
+            lote acabe.
           </p>
           <div className="flex flex-col sm:flex-row justify-center gap-3 pt-2">
             <a
