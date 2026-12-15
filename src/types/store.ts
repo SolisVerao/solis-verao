@@ -71,7 +71,7 @@ export interface ResolvedCartItem {
   freeShipping: boolean;
 }
 
-export type ShippingMethodId = "free" | "pac" | "sedex" | "pickup";
+export type ShippingMethodId = "free" | "pac" | "sedex";
 
 export interface ShippingOption {
   id: ShippingMethodId;

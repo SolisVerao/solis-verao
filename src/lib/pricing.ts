@@ -77,13 +77,6 @@ export function getShippingOptionsForCart(
     price: fromCents(sedexCents),
   });
 
-  options.push({
-    id: "pickup",
-    label: "Retirada Expressa (Centro SP — Vila Mariana)",
-    eta: "Pronto em até 3 horas úteis",
-    price: 0,
-  });
-
   return options;
 }
 

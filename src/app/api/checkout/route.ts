@@ -19,7 +19,7 @@ const CheckoutSchema = z.object({
     )
     .min(1, "Adicione ao menos 1 produto ao carrinho."),
   couponCode: z.string().max(32).nullable().optional(),
-  shippingMethodId: z.enum(["free", "pac", "sedex", "pickup"]).optional(),
+  shippingMethodId: z.enum(["free", "pac", "sedex"]).optional(),
   notes: z.string().trim().max(300).optional().default(""),
   customer: z
     .object({
