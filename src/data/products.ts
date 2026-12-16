@@ -30,7 +30,7 @@ export const CATEGORIES: CategoryMeta[] = [
     id: "kits",
     label: "Kits de Praia",
     shortLabel: "Kits de Praia",
-    description: "Combos completos com guarda-sol, cadeiras, esteira e bolsa.",
+    description: "Combos completos com guarda-sol, cadeiras, esteira, proteção solar e necessaire.",
   },
   {
     id: "cadeiras",
@@ -563,6 +563,58 @@ export const PRODUCTS: Product[] = [
       },
     ],
     stockLeft: 6,
+  },
+  {
+    id: "kit-verao-protecao-beleza",
+    slug: "kit-solis-verao-protecao-e-bronzeado",
+    name: "Kit Solis Verão Proteção & Bronzeado (NIVEA Sun FPS 50 + Australian Gold + Necessaire + 2 Scrunchies)",
+    shortName: "Kit Verão Proteção & Bronzeado",
+    category: "kits",
+    tagline:
+      "Beleza, proteção e estilo para o verão • Proteção FPS 50, bronzeado, hidratação e necessaire exclusiva",
+    description:
+      "Beleza, proteção e estilo para você brilhar neste verão! O Kit Solis Verão reúne 6 itens essenciais para praia e piscina: Protetor Solar NIVEA SUN Protect & Hidrata FPS 50 (200ml), Bronzeador Acelerador Australian Gold (120g), Protetor Labial NIVEA, Necessaire feminina matelassê exclusiva Solis Verão e 2 scrunchies de cetim.",
+    image: "/images/kit-verao-protecao-beleza.jpg",
+    gallery: ["/images/kit-verao-protecao-beleza.jpg"],
+    price: 99.98,
+    compareAtPrice: 199.96,
+    rating: 4.9,
+    reviewCount: 420,
+    badge: "50% OFF • Kit Verão",
+    badgeTone: "orange",
+    highlights: [
+      "NIVEA SUN Protect & Hidrata FPS 50 (200ml) + Protetor Labial NIVEA",
+      "Bronzeador Acelerador de Bronzeado Australian Gold (120g)",
+      "Necessaire feminina matelassê exclusiva Solis Verão + 2 Scrunchies de cetim",
+    ],
+    specs: [
+      {
+        label: "Itens inclusos",
+        value: "6 peças (NIVEA FPS 50 + Australian Gold + Protetor Labial + Necessaire + 2 Scrunchies)",
+      },
+      { label: "Protetor Solar", value: "NIVEA SUN Protect & Hidrata FPS 50 — 200 ml" },
+      { label: "Bronzeador", value: "Australian Gold Acelerador — 120 g" },
+      { label: "Acessórios", value: "Necessaire matelassê Solis Verão + 2 scrunchies de cetim" },
+    ],
+    variants: [
+      {
+        id: "kit-completo-rosa",
+        label: "Kit Completo (Necessaire Rosa)",
+        priceDelta: 0,
+        badge: "Promoção",
+        inStock: true,
+      },
+      {
+        id: "kit-duplo-amigas",
+        label: "Leve 2 Kits (Frete Grátis)",
+        priceDelta: 99.98,
+        badge: "Frete Grátis",
+        inStock: true,
+      },
+    ],
+    stockLeft: 9,
+    isBestseller: true,
+    isOrderBump: true,
   },
   {
     id: "kit-praia-completo",
